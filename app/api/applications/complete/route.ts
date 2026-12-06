@@ -32,7 +32,7 @@ export async function POST(req: NextRequest) {
         const m = (error?.message ?? "").toLowerCase()
         if (m.includes("not signed in")) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
         if (m.includes("only the claiming editor")) {
-            return NextResponse.json({ error: error?.message }, { status: 403 })
+            return NextResponse.json({ error: error?.message }, { status: 409 })
         }
         console.error("complete: rpc failed", error?.code)
         return NextResponse.json({ error: "Could not complete this application." }, { status: 500 })

@@ -27,6 +27,7 @@ type ClaimResponse = {
     docUrl?: string | null
     shareError?: string
     dmError?: string
+    docMissing?: boolean
     error?: string
 }
 
@@ -208,7 +209,7 @@ export function ApplicationsClient({ userId, email, initialMine, isEditor, initi
             const { status, json } = await postJSON("/api/applications/claim", { requestId: row.id })
             if (status === 409) {
                 setQueue((rows) => rows.filter((r) => r.id !== row.id))
-                push(`Someone else claimed ${row.title} first.`)
+                push(`${row.title} is no longer open.`)
                 return
             }
             if (status < 200 || status >= 300 || json.error) {
@@ -231,7 +232,9 @@ export function ApplicationsClient({ userId, email, initialMine, isEditor, initi
                 ? ` ${json.shareError}`
                 : ""
             push(
-                `You claimed ${row.title}.${shareNote}`,
+                json.docMissing
+                    ? `You claimed ${row.title}. This request has no doc yet. Message the member.`
+                    : `You claimed ${row.title}.${shareNote}`,
                 docUrl ? { href: docUrl, label: "Open doc" } : undefined
             )
         } catch {
@@ -273,7 +276,13 @@ export function ApplicationsClient({ userId, email, initialMine, isEditor, initi
         try {
             const { status, json } = await postJSON("/api/applications/reshare", { requestId: row.id })
             if (status < 200 || status >= 300 || json.error) {
-                push(`Could not re-share ${row.title}. ${json.error ?? ""}`.trim())
+                push(
+                    json.error === "no_doc"
+                        ? `${row.title} has no doc to share. Message the member.`
+                        : json.error === "drive_not_configured"
+                          ? "Document sharing is not configured."
+                          : `Could not re-share ${row.title}. Try again.`
+                )
                 return
             }
             if (json.shareError) {

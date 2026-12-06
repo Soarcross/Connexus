@@ -110,6 +110,11 @@ export async function POST(req: NextRequest) {
     }
     if (saveError || !saved || saved.length === 0) {
         console.error("create-doc: failed to save doc link", saveError?.code ?? "no row updated")
+        try {
+            await deleteDoc(doc.fileId)
+        } catch (err) {
+            console.error("create-doc: cleanup after failed save failed", err instanceof Error ? err.message : "unknown")
+        }
         return NextResponse.json({ error: "The document was created but could not be saved. Please try again." }, { status: 500 })
     }
 

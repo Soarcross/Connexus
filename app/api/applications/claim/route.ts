@@ -59,9 +59,12 @@ export async function POST(req: NextRequest) {
         }
     }
 
-    return NextResponse.json(
-        shareError
-            ? { ok: true, docUrl: claimed.doc_url, shareError }
-            : { ok: true, docUrl: claimed.doc_url }
-    )
+    // Without a doc the editor has nothing to open: the client tells them to message the member.
+    const docMissing = !claimed.doc_url
+    return NextResponse.json({
+        ok: true,
+        docUrl: claimed.doc_url,
+        ...(docMissing ? { docMissing: true } : {}),
+        ...(shareError ? { shareError } : {}),
+    })
 }
