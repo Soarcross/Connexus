@@ -266,3 +266,28 @@ export function safeHref(s: string | null | undefined): string | null {
 export function todayInNewYork(d: Date = new Date()): string {
     return d.toLocaleDateString("en-CA", { timeZone: "America/New_York" })
 }
+
+/** "5.2 h" under a day, "1.3 d" from a day up, "—" when unknown. */
+export function formatHours(h: number | null | undefined): string {
+    if (h === null || h === undefined || Number.isNaN(h)) return "—"
+    if (h < 24) return `${h.toFixed(1)} h`
+    return `${(h / 24).toFixed(1)} d`
+}
+
+/** ISO instant of midnight on the 1st of the current month in America/New_York. */
+export function monthStartNewYork(d: Date = new Date()): string {
+    const ym = todayInNewYork(d).slice(0, 7)
+    for (const offset of ["-04:00", "-05:00"]) {
+        const cand = new Date(`${ym}-01T00:00:00${offset}`)
+        const parts = new Intl.DateTimeFormat("en-US", {
+            timeZone: "America/New_York",
+            day: "2-digit",
+            hour: "2-digit",
+            hourCycle: "h23",
+        }).formatToParts(cand)
+        const day = parts.find((p) => p.type === "day")?.value
+        const hour = parts.find((p) => p.type === "hour")?.value
+        if (day === "01" && hour === "00") return cand.toISOString()
+    }
+    return new Date(`${ym}-01T00:00:00-05:00`).toISOString()
+}

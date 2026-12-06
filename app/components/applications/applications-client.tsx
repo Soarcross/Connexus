@@ -10,6 +10,7 @@ import { EditorTable } from "./editor-table"
 import { MemberList } from "./member-list"
 import { NewApplicationDialog } from "./new-application-dialog"
 import { NoticeStack, useNotices, useNow } from "./parts"
+import { LeaderboardTab, StatsTab } from "./stats-panels"
 
 type Props = {
     userId: string
@@ -57,6 +58,7 @@ export function ApplicationsClient({ userId, email, initialMine, isEditor, initi
     const [mine, setMine] = React.useState<AppRow[]>(initialMine)
     const [queue, setQueue] = React.useState<AppRow[]>(initialQueue)
     const [dialogOpen, setDialogOpen] = React.useState(false)
+    const [statsKey, setStatsKey] = React.useState(0)
 
     const mineRef = React.useRef(mine)
     React.useEffect(() => {
@@ -119,7 +121,11 @@ export function ApplicationsClient({ userId, email, initialMine, isEditor, initi
         const channel = supabase
             .channel(`applications-queue-${userId}`)
             .on("postgres_changes", { event: "INSERT", schema: "public", table: "application_requests" }, debounced)
-            .on("postgres_changes", { event: "UPDATE", schema: "public", table: "application_requests" }, debounced)
+            .on("postgres_changes", { event: "UPDATE", schema: "public", table: "application_requests" }, (payload) => {
+                debounced()
+                // A review just finished: refresh the Stats / Leaderboard tabs if open.
+                if ((payload.new as { status?: string }).status === "Done") setStatsKey((k) => k + 1)
+            })
             .subscribe()
 
         // Editors lose SELECT on a row the moment someone else claims it, and
@@ -164,7 +170,7 @@ export function ApplicationsClient({ userId, email, initialMine, isEditor, initi
                 return
             }
             if (status < 200 || status >= 300 || json.error) {
-                push(`Could not claim ${row.title}. Try again.`)
+                push(status === 403 && json.error ? json.error : `Could not claim ${row.title}. Try again.`)
                 return
             }
             const docUrl = json.docUrl ?? row.doc_url
@@ -174,7 +180,7 @@ export function ApplicationsClient({ userId, email, initialMine, isEditor, initi
                 )
             )
             const shareNote = json.shareError
-                ? " We could not share the doc to your account, so request access from the doc."
+                ? ` ${json.shareError}`
                 : ""
             push(
                 `You claimed ${row.title}.${shareNote}`,
@@ -303,6 +309,8 @@ export function ApplicationsClient({ userId, email, initialMine, isEditor, initi
                         <TabsTrigger value="mine">My applications ({activeMine.length})</TabsTrigger>
                         <TabsTrigger value="queue">Queue ({queueRows.length})</TabsTrigger>
                         <TabsTrigger value="claimed">My claimed ({claimedRows.length})</TabsTrigger>
+                        <TabsTrigger value="stats">Stats</TabsTrigger>
+                        <TabsTrigger value="leaderboard">Leaderboard</TabsTrigger>
                     </TabsList>
                     <TabsContent value="mine">{memberSection}</TabsContent>
                     <TabsContent value="queue">
@@ -326,6 +334,12 @@ export function ApplicationsClient({ userId, email, initialMine, isEditor, initi
                             onReshare={reshare}
                             onComplete={complete}
                         />
+                    </TabsContent>
+                    <TabsContent value="stats">
+                        <StatsTab refreshKey={statsKey} />
+                    </TabsContent>
+                    <TabsContent value="leaderboard">
+                        <LeaderboardTab userId={userId} refreshKey={statsKey} />
                     </TabsContent>
                 </Tabs>
             ) : (

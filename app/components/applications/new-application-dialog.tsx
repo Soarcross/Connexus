@@ -151,7 +151,7 @@ function Flow({
         const own = form.docSource === "own"
         // member_id is deliberately not sent: the BEFORE INSERT trigger pins it
         // to auth.uid(). The generated Insert type still lists it as required.
-        const payload = {
+        const payload: Omit<Database["public"]["Tables"]["application_requests"]["Insert"], "member_id"> = {
             app_type: form.appType,
             title: form.title.trim(),
             application_url: form.url.trim() ? normalizeUrl(form.url) : null,
@@ -160,10 +160,10 @@ function Flow({
             notes: form.notes.trim() || null,
             doc_source: own ? "own" : "created",
             doc_url: own ? normalizeUrl(form.ownDocUrl) : null,
-        } as Database["public"]["Tables"]["application_requests"]["Insert"]
+        }
         const { data, error: insertError } = await supabase
             .from("application_requests")
-            .insert(payload)
+            .insert(payload as Database["public"]["Tables"]["application_requests"]["Insert"])
             .select(ROW_COLUMNS)
             .single()
 
