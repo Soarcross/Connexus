@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation"
 import { getSupaBrowserClient } from "@/lib/supabase/client"
 import { EXTENSION_DAYS, extendedExpiry, getExtensionTarget } from "@/lib/lifecycle"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/app/components/ui/tabs"
+import { ApplicationEditorsPanel } from "@/app/components/admin/application-editors-panel"
 import { Card, CardContent } from "@/app/components/ui/card"
 import { Badge } from "@/app/components/ui/badge"
 import { Button } from "@/app/components/ui/button"
@@ -409,7 +410,7 @@ export function ChapterAdminDashboard({ chapterId, chapterName, chapterLogoUrl, 
             {success && <div className="bg-primary/10 text-primary text-sm rounded-lg px-4 py-3">{success}</div>}
 
             <Tabs defaultValue="posts">
-                <TabsList className="w-full justify-start sm:grid sm:grid-cols-4">
+                <TabsList className="w-full justify-start sm:grid sm:grid-cols-5">
                     <TabsTrigger value="posts">
                         Posts
                         {totalPostsBadge > 0 && (
@@ -421,6 +422,7 @@ export function ChapterAdminDashboard({ chapterId, chapterName, chapterLogoUrl, 
                     <TabsTrigger value="members">Members ({members.length})</TabsTrigger>
                     <TabsTrigger value="opportunities">Opportunities</TabsTrigger>
                     <TabsTrigger value="chapter">Chapter</TabsTrigger>
+                    <TabsTrigger value="editors">Editors</TabsTrigger>
                 </TabsList>
 
                 {/* Posts + Extension Requests */}
@@ -593,6 +595,15 @@ export function ChapterAdminDashboard({ chapterId, chapterName, chapterLogoUrl, 
                             </Card>
                         ))
                     )}
+                </TabsContent>
+
+                {/* Application editors */}
+                <TabsContent value="editors" className="mt-6">
+                    <ApplicationEditorsPanel
+                        endpoint="/api/chapter-admin/set-editor"
+                        chapterId={chapterId}
+                        people={members.map(m => ({ id: m.id, full_name: m.full_name }))}
+                    />
                 </TabsContent>
 
                 {/* Opportunities */}

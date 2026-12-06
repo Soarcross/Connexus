@@ -12,6 +12,7 @@ import {
     initialExpiry,
 } from "@/lib/lifecycle"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/app/components/ui/tabs"
+import { ApplicationEditorsPanel } from "@/app/components/admin/application-editors-panel"
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/app/components/ui/card"
 import { CountUp } from "@/app/components/motion/CountUp"
 import { Badge } from "@/app/components/ui/badge"
@@ -869,7 +870,7 @@ export function AdminDashboard({
             <Tabs defaultValue="stats">
                 {/* Scrollable strip below lg (TabsList is overflow-x-auto);
                     the equal-width grid is restored at lg+. */}
-                <TabsList className="w-full justify-start lg:grid lg:grid-cols-8">
+                <TabsList className="w-full justify-start lg:grid lg:grid-cols-9">
                     <TabsTrigger value="stats">Statistics</TabsTrigger>
                     <TabsTrigger value="opportunities">Opportunities</TabsTrigger>
                     <TabsTrigger value="users">Users</TabsTrigger>
@@ -899,6 +900,7 @@ export function AdminDashboard({
                         )}
                     </TabsTrigger>
                     <TabsTrigger value="about">About</TabsTrigger>
+                    <TabsTrigger value="editors">Editors</TabsTrigger>
                 </TabsList>
 
                 {/* Statistics Tab */}
@@ -1118,6 +1120,15 @@ export function AdminDashboard({
                             </Card>
                         ))}
                     </div>
+                </TabsContent>
+
+                {/* Application editors */}
+                <TabsContent value="editors" className="mt-6">
+                    <ApplicationEditorsPanel
+                        endpoint="/api/admin/set-editor"
+                        people={users.map(u => ({ id: u.id, full_name: u.full_name }))}
+                        chapters={chapters.map(c => ({ id: c.id, name: c.name }))}
+                    />
                 </TabsContent>
 
                 {/* Users Tab */}
