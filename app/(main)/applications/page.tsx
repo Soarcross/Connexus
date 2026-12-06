@@ -4,12 +4,7 @@ import { getServerUser } from "@/lib/supabase/user"
 import { ApplicationsClient } from "@/app/components/applications/applications-client"
 import { APP_SELECT, currentMs } from "@/app/components/applications/application-logic"
 
-export default async function ApplicationsPage({
-    searchParams,
-}: {
-    searchParams: Promise<{ view?: string | string[] }>
-}) {
-    const { view } = await searchParams
+export default async function ApplicationsPage() {
     const supabase = await createSupabaseServerClient()
     const user = await getServerUser(supabase)
     if (!user) redirect("/login")
@@ -43,7 +38,6 @@ export default async function ApplicationsPage({
             isEditor={isEditor}
             initialQueue={isEditor ? (queueRes.data ?? []) : []}
             nowMs={currentMs()}
-            initialView={typeof view === "string" ? view : undefined}
         />
     )
 }

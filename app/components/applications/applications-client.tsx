@@ -2,7 +2,7 @@
 
 import * as React from "react"
 import { ChevronDown, Plus } from "lucide-react"
-import { useRouter } from "next/navigation"
+import { useRouter, useSearchParams } from "next/navigation"
 import { Button } from "@/app/components/ui/button"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/app/components/ui/dropdown-menu"
 import { getSupaBrowserClient } from "@/lib/supabase/client"
@@ -20,7 +20,6 @@ type Props = {
     isEditor: boolean
     initialQueue: AppRow[]
     nowMs: number
-    initialView?: string
 }
 
 type ClaimResponse = {
@@ -75,13 +74,27 @@ function resolveView(raw: string | undefined, isEditor: boolean): View {
     return isEditor && (EDITOR_VIEWS as readonly string[]).includes(raw ?? "") ? (raw as View) : "mine"
 }
 
-export function ApplicationsClient({ userId, email, initialMine, isEditor, initialQueue, nowMs, initialView }: Props) {
+export function ApplicationsClient({ userId, email, initialMine, isEditor, initialQueue, nowMs }: Props) {
     const router = useRouter()
-    const [view, setView] = React.useState<View>(() => resolveView(initialView, isEditor))
+    const searchParams = useSearchParams()
+    const rawView = searchParams.get("view") ?? undefined
+    const urlView = resolveView(rawView, isEditor)
+    // The URL is the source of truth (back/forward and links work); `view` adds
+    // an optimistic value so a click responds before the navigation settles.
+    const [view, setView] = React.useState<View>(urlView)
+    const [seenUrlView, setSeenUrlView] = React.useState<View>(urlView)
+    if (seenUrlView !== urlView) {
+        setSeenUrlView(urlView)
+        setView(urlView)
+    }
     const selectView = (v: View) => {
         setView(v)
         router.replace(`?view=${v}`, { scroll: false })
     }
+    // Someone without access landed on an editor view (or a junk value): fix the URL.
+    React.useEffect(() => {
+        if (rawView !== undefined && rawView !== urlView) router.replace("?view=mine", { scroll: false })
+    }, [rawView, urlView, router])
     const now = useNow(nowMs)
     const { notices, push, dismiss } = useNotices()
     const [mine, setMine] = React.useState<AppRow[]>(initialMine)
@@ -389,7 +402,7 @@ export function ApplicationsClient({ userId, email, initialMine, isEditor, initi
                                     )}
                                     {v === "queue" && (
                                         <span className="font-mono text-[11px] text-muted-foreground">
-                                            {queueRows.length}
+                                            {othersOpen}
                                         </span>
                                     )}
                                 </DropdownMenuItem>
@@ -399,8 +412,15 @@ export function ApplicationsClient({ userId, email, initialMine, isEditor, initi
                 )}
             </nav>
 
-            <div className="flex flex-col gap-3" role="region" aria-label={view === "mine" ? "My applications" : VIEW_LABELS[view]}>
-                {view === "mine" && memberSection}
+            <div className="flex flex-col gap-3" role="region" aria-label={VIEW_LABELS[view]}>
+                {view === "mine" && (
+                    <section className="flex flex-col gap-3" aria-labelledby="my-apps-heading">
+                        <h2 id="my-apps-heading" className="text-xl font-semibold tracking-tight">
+                            My applications
+                        </h2>
+                        {memberSection}
+                    </section>
+                )}
                 {view === "queue" && (
                     <EditorTable
                         mode="queue"

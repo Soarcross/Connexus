@@ -105,7 +105,7 @@ export function EditorTable({ mode, userId, rows, now, onClaim, onRelease, onRes
                                 Application
                             </th>
                             <th scope="col" className="hidden border-b-2 border-border px-2.5 py-2 md:table-cell">
-                                Editor
+                                Member
                             </th>
                             <th scope="col" className="hidden border-b-2 border-border px-2.5 py-2 sm:table-cell">
                                 Status
