@@ -250,6 +250,8 @@ begin
   if not found then
     raise exception 'This application was already claimed';
   end if;
+  -- Don't leave the bypass on for the rest of the transaction.
+  perform set_config('connexus.app_rpc', 'off', true);
   return r;
 end;
 $$;
@@ -274,6 +276,8 @@ begin
   if not found then
     raise exception 'Only the claiming editor can complete a claimed application';
   end if;
+  -- Don't leave the bypass on for the rest of the transaction.
+  perform set_config('connexus.app_rpc', 'off', true);
   return r;
 end;
 $$;
@@ -298,6 +302,8 @@ begin
   if not found then
     raise exception 'Only the owner can cancel an open or claimed application';
   end if;
+  -- Don't leave the bypass on for the rest of the transaction.
+  perform set_config('connexus.app_rpc', 'off', true);
   return r;
 end;
 $$;
@@ -322,6 +328,8 @@ begin
   if not found then
     raise exception 'Only the claiming editor can release a claimed application';
   end if;
+  -- Don't leave the bypass on for the rest of the transaction.
+  perform set_config('connexus.app_rpc', 'off', true);
   return r;
 end;
 $$;
