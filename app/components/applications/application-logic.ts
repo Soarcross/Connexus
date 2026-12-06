@@ -28,10 +28,7 @@ export type AppRow = Pick<
 }
 
 /** Columns selected everywhere, with the editor and member embeds. */
-export const APP_SELECT =
-    "id, member_id, app_type, title, application_url, deadline, contact_email, notes, doc_source, doc_url, status, editor_id, created_at, " +
-    "editor:profiles!application_requests_editor_id_fkey(id, full_name, avatar_url), " +
-    "member:profiles!application_requests_member_id_fkey(id, full_name, avatar_url)"
+export const APP_SELECT = "id, member_id, app_type, title, application_url, deadline, contact_email, notes, doc_source, doc_url, status, editor_id, created_at, editor:profiles!application_requests_editor_id_fkey(id, full_name, avatar_url), member:profiles!application_requests_member_id_fkey(id, full_name, avatar_url)" as const
 
 const MS_DAY = 86_400_000
 
@@ -247,4 +244,9 @@ export function validateSlide(
         default:
             return null
     }
+}
+
+/** Wall clock in ms; wrapped so server components can call it without tripping react-hooks/purity. */
+export function currentMs(): number {
+    return Date.now()
 }

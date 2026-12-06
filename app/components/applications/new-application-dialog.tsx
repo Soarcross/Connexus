@@ -604,11 +604,11 @@ function Result({
 
     if (phase === "saving" || phase === "creating" || phase === "idle") {
         return (
-            <div className="flex flex-col gap-3 py-6" aria-busy="true">
+            <div className="flex flex-col gap-4" aria-busy="true">
+                <DocProgress finished={false} />
                 <p className="text-sm">
                     {phase === "saving" ? "Saving your application…" : "Creating your Google Doc…"}
                 </p>
-                <DocProgress finished={false} />
                 <p className="text-xs text-muted-foreground">This usually takes a few seconds.</p>
             </div>
         )
@@ -616,7 +616,7 @@ function Result({
 
     if (phase === "ready" && docUrl) {
         return (
-            <div className="flex flex-col gap-4 animate-in fade-in-0 duration-200">
+            <div className="flex flex-col gap-4">
                 <DocProgress finished />
                 <p className="text-sm">
                     <b>{row?.title}</b> is in the queue. Your doc is ready.

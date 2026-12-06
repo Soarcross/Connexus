@@ -7,6 +7,8 @@ import Link from "next/link"
 import { PeopleCarousel } from "@/app/components/home/people-carousel"
 import { categoryChip, categoryIcon } from "@/lib/category-colors"
 import { activeFilter } from "@/lib/lifecycle"
+import { appTypeChip, appTypeLabel } from "@/lib/application-types"
+import { shortDate } from "@/app/components/applications/application-logic"
 
 const CATEGORIES = ["Internships", "Jobs", "Research", "Scholarships", "Competitions", "Volunteering", "Programs"]
 
@@ -172,7 +174,8 @@ export default async function HomePage() {
 
   // fetch opportunities
   const opportunitiesByCategory: Record<string, any[]> = {}
-  await Promise.all(
+  const [, appsRes] = await Promise.all([
+  Promise.all(
     CATEGORIES.map(async (category) => {
       const baseQuery = supabase
         .from("opportunities")
@@ -186,7 +189,20 @@ export default async function HomePage() {
       ).or(activeFilter()).order("created_at", { ascending: false }).limit(2)
       opportunitiesByCategory[category] = data ?? []
     })
-  )
+  ),
+  // Your next three application deadlines (members only; same round trip).
+  supabase
+    .from("application_requests")
+    .select("id, title, app_type, deadline, status")
+    .eq("member_id", user.id)
+    .in("status", ["Open", "Claimed"])
+    .not("deadline", "is", null)
+    .gte("deadline", new Date().toISOString().slice(0, 10))
+    .order("deadline", { ascending: true })
+    .limit(3),
+  ])
+
+  const upcomingApps = appsRes.error ? null : (appsRes.data ?? [])
 
   const hasAnyOpportunities = CATEGORIES.some(
     (cat) => opportunitiesByCategory[cat].length > 0
@@ -211,6 +227,45 @@ export default async function HomePage() {
           </p>
         </CardContent>
       </Card>
+
+      {/* Your applications (hidden if the feature's tables are not reachable) */}
+      {upcomingApps && (
+        <section className="flex flex-col gap-4">
+          <div className="flex items-center justify-between">
+            <h2 className="text-xl font-semibold tracking-tight">Your applications</h2>
+            <Button variant="ghost" size="sm" className="gap-1 text-muted-foreground" asChild>
+              <Link href="/applications">
+                {upcomingApps.length > 0 ? "View all" : "Get started"} <ArrowRight className="size-4" />
+              </Link>
+            </Button>
+          </div>
+          {upcomingApps.length === 0 ? (
+            <Card size="sm">
+              <CardContent className="text-sm text-muted-foreground">
+                Applying somewhere? Ask a volunteer editor to review it before the deadline.
+              </CardContent>
+            </Card>
+          ) : (
+            <ul className="flex flex-col border border-border">
+              {upcomingApps.map((app) => (
+                <li key={app.id} className="border-b border-border last:border-b-0">
+                  <Link
+                    href="/applications"
+                    className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2.5 text-sm hover:bg-muted"
+                  >
+                    <span className="w-14 shrink-0 font-semibold">{shortDate(app.deadline)}</span>
+                    <span className={appTypeChip(app.app_type)}>{appTypeLabel(app.app_type)}</span>
+                    <span className="min-w-0 flex-1 truncate font-medium">{app.title}</span>
+                    <span className="font-mono text-[11px] lowercase text-muted-foreground">
+                      {app.status === "Claimed" ? "claimed" : "open"}
+                    </span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      )}
 
       {/* Opportunities */}
       <section className="flex flex-col gap-4">
