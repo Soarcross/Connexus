@@ -10,9 +10,10 @@
 --     few columns while a row is 'Open'. Every state change (claim / release /
 --     complete / cancel) goes through a SECURITY DEFINER RPC that sets the
 --     transaction-local GUC connexus.app_rpc; a BEFORE UPDATE trigger rejects
---     changes to the guarded columns otherwise. service_role (auth.uid() is
---     null, same convention as 008's guard triggers) bypasses the guard so API
---     routes can set google_file_id / doc_url.
+--     changes to the guarded columns otherwise. service_role (checked via
+--     auth.role(), not "no user") bypasses the guard so API routes can set
+--     google_file_id / doc_url. If a claiming editor's profile is deleted the
+--     request reopens (see the guard trigger).
 --   * application_editors is written only by service-role API routes; clients
 --     get SELECT only.
 --   * profiles is readable by `authenticated` (profiles_select_authenticated,
@@ -47,12 +48,15 @@ create table if not exists public.application_requests (
   app_type        text not null
                   check (app_type in ('internship','program','leadership','college','other')),
   title           text not null check (char_length(title) between 1 and 200),
-  application_url text null check (char_length(application_url) <= 2000),
+  application_url text null check (char_length(application_url) <= 2000
+                                   and application_url ~* '^https?://'),
   deadline        date null,
-  contact_email   text not null check (char_length(contact_email) between 3 and 320),
+  contact_email   text not null check (char_length(contact_email) between 3 and 320
+                                       and contact_email ~ '^[^@\s]+@[^@\s]+\.[^@\s]+$'),
   notes           text null check (char_length(notes) <= 4000),
   doc_source      text not null default 'own' check (doc_source in ('created','own')),
-  doc_url         text null check (char_length(doc_url) <= 2000),
+  doc_url         text null check (char_length(doc_url) <= 2000
+                                   and doc_url ~* '^https?://'),
   google_file_id  text null check (char_length(google_file_id) <= 200),
   status          text not null default 'Open'
                   check (status in ('Open','Claimed','Done','Cancelled')),
@@ -78,6 +82,10 @@ alter table public.application_requests enable row level security;
 -- =========================================================================
 revoke all on public.application_editors from public, anon, authenticated;
 revoke all on public.application_requests from public, anon, authenticated;
+
+-- service_role (API routes): explicit, not left to default privileges.
+grant all on public.application_editors to service_role;
+grant select, update on public.application_requests to service_role;
 
 grant select on public.application_editors to authenticated;
 grant select on public.application_requests to authenticated;
@@ -191,11 +199,26 @@ security definer
 set search_path = ''
 as $$
 begin
-  -- service_role (API routes) carries no user: auth.uid() is null.
-  if auth.uid() is null then
+  -- The RPCs below set this transaction-local flag.
+  if coalesce(current_setting('connexus.app_rpc', true), '') = 'on' then
     return new;
   end if;
-  if coalesce(current_setting('connexus.app_rpc', true), '') = 'on' then
+  -- The claiming editor's profile was deleted (FK ON DELETE SET NULL changed
+  -- only editor_id). The cascade runs under whatever session deleted the user,
+  -- so it is recognised by shape, not by role. Reopen the request so it is
+  -- not stuck 'Claimed' with nobody able to move it. Clients cannot produce
+  -- this shape: editor_id is not in their UPDATE grant.
+  if old.status = 'Claimed' and old.editor_id is not null
+     and new.editor_id is null
+     and new.status = old.status
+     and new.claimed_at is not distinct from old.claimed_at then
+    new.status := 'Open';
+    new.claimed_at := null;
+    return new;
+  end if;
+  -- API routes (service role) may change anything. Checked by JWT role, not
+  -- by "no user", so a null-sub caller gets no bypass.
+  if auth.role() = 'service_role' then
     return new;
   end if;
   if new.status is distinct from old.status
@@ -323,10 +346,12 @@ begin
   perform set_config('connexus.app_rpc', 'on', true);
   update public.application_requests
      set status = 'Open', editor_id = null, claimed_at = null
-   where id = p_id and editor_id = auth.uid() and status = 'Claimed'
+   where id = p_id and status = 'Claimed'
+     and (editor_id = auth.uid()
+          or exists (select 1 from public.profiles p where p.id = auth.uid() and p.is_admin))
    returning * into r;
   if not found then
-    raise exception 'Only the claiming editor can release a claimed application';
+    raise exception 'Only the claiming editor or a platform admin can release a claimed application';
   end if;
   -- Don't leave the bypass on for the rest of the transaction.
   perform set_config('connexus.app_rpc', 'off', true);
