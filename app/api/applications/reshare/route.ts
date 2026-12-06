@@ -30,13 +30,13 @@ export async function POST(req: NextRequest) {
         return NextResponse.json({ error: "Only the claiming editor can do this." }, { status: 403 })
     }
     if (!row.google_file_id) {
-        return NextResponse.json({ docUrl: row.doc_url })
+        return NextResponse.json({ error: "no_doc" }, { status: 409 })
+    }
+    if (!isDriveConfigured()) {
+        return NextResponse.json({ error: "drive_not_configured" }, { status: 503 })
     }
     if (!user.email) {
         return NextResponse.json({ docUrl: row.doc_url, shareError: "Your account has no email address." })
-    }
-    if (!isDriveConfigured()) {
-        return NextResponse.json({ docUrl: row.doc_url, shareError: "Document sharing is not configured." })
     }
 
     try {

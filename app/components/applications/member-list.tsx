@@ -1,6 +1,7 @@
 "use client"
 
 import * as React from "react"
+import Link from "next/link"
 import { FileText } from "lucide-react"
 import { Button } from "@/app/components/ui/button"
 import {
@@ -77,7 +78,9 @@ function MemberRow({
     const [docInput, setDocInput] = React.useState("")
     const [docError, setDocError] = React.useState<string | null>(null)
     const docHref = safeHref(row.doc_url)
-    const missingDoc = row.doc_source === "created" && !row.doc_url && (row.status === "Open" || row.status === "Claimed")
+    // Members can only edit a request while it is Open, so recovery actions stop once it is claimed.
+    const missingDoc = row.doc_source === "created" && !row.doc_url && row.status === "Open"
+    const claimedNoDoc = !row.doc_url && row.status === "Claimed"
     const urgent = isUrgent(row.deadline, row.status, now)
     const cancellable = row.status === "Open" || row.status === "Claimed"
     const showEditor = row.status === "Claimed" || row.status === "Done"
@@ -101,12 +104,20 @@ function MemberRow({
 
             <div className="col-start-2 flex flex-wrap items-center gap-3 md:col-start-auto md:justify-end">
                 <StatusChip status={row.status} />
-                {showEditor ? <EditorTag editor={row.editor} /> : (
+                {showEditor ? <EditorTag editor={row.editor} status={row.status} /> : (
                     <span className="text-xs text-muted-foreground">unclaimed</span>
                 )}
             </div>
 
             <div className="col-start-2 flex flex-wrap items-center gap-2 md:col-start-auto md:justify-end">
+                {claimedNoDoc && (
+                    <span className="text-xs text-muted-foreground">
+                        No doc attached. Message your editor with the link.{" "}
+                        <Link href="/messages" className="text-accent underline underline-offset-2">
+                            Open messages
+                        </Link>
+                    </span>
+                )}
                 {missingDoc && !adding && (
                     <>
                         <Button

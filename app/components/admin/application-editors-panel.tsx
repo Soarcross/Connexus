@@ -56,6 +56,7 @@ export function ApplicationEditorsPanel({ endpoint, people, chapters, chapterId 
     const [personId, setPersonId] = useState("")
     const [scope, setScope] = useState<string>(NATIONAL)
     const [busyKey, setBusyKey] = useState<string | null>(null)
+    const [notice, setNotice] = useState<string | null>(null)
 
     const isPlatform = chapters !== undefined
     const nameOf = (id: string) => people.find(p => p.id === id)?.full_name ?? "Unnamed"
@@ -92,6 +93,7 @@ export function ApplicationEditorsPanel({ endpoint, people, chapters, chapterId 
     async function setGrant(profileId: string, appType: AppType, grant: boolean) {
         const key = `${profileId}:${appType}`
         setBusyKey(key)
+        setNotice(null)
         setError(null)
         try {
             const res = await fetch(endpoint, {
@@ -105,6 +107,9 @@ export function ApplicationEditorsPanel({ endpoint, people, chapters, chapterId 
             })
             const json = await res.json()
             if (!res.ok) throw new Error(json.error ?? "Failed to update editor access.")
+            if (!grant && typeof json.released === "number" && json.released > 0) {
+                setNotice(`Released ${json.released} claimed request${json.released === 1 ? "" : "s"} back to the queue.`)
+            }
             await load()
         } catch (err) {
             setError(errorMessage(err, "Failed to update editor access."))
@@ -132,11 +137,12 @@ export function ApplicationEditorsPanel({ endpoint, people, chapters, chapterId 
             </div>
 
             {error && <div className="bg-destructive/10 text-destructive text-sm px-4 py-3">{error}</div>}
+            {notice && <div role="status" className="border border-border text-sm px-4 py-3">{notice}</div>}
 
             <div className="flex flex-col gap-2">
                 {loading ? (
                     <p className="text-sm text-muted-foreground">Loading editors…</p>
-                ) : grouped.size === 0 ? (
+                ) : grouped.size === 0 && error ? null : grouped.size === 0 ? (
                     <Card><CardContent className="py-8 text-center text-muted-foreground text-sm">No editors yet.</CardContent></Card>
                 ) : (
                     [...grouped.values()].map(g => (

@@ -79,6 +79,27 @@ function StaleNote({ onRetry }: { onRetry: () => void }) {
     )
 }
 
+/** Calls `tick` on window focus and every 60 s while the tab is visible (same cadence as the queue). */
+function useAutoRefresh(tick: () => void) {
+    const ref = React.useRef(tick)
+    React.useEffect(() => {
+        ref.current = tick
+    })
+    React.useEffect(() => {
+        const run = () => {
+            if (document.visibilityState === "visible") ref.current()
+        }
+        const id = window.setInterval(run, 60_000)
+        window.addEventListener("focus", run)
+        document.addEventListener("visibilitychange", run)
+        return () => {
+            window.clearInterval(id)
+            window.removeEventListener("focus", run)
+            document.removeEventListener("visibilitychange", run)
+        }
+    }, [])
+}
+
 type Loaded<T> = { state: "loading" } | { state: "error" } | { state: "ready"; data: T }
 
 // ---------------------------------------------------------------------------
@@ -86,6 +107,7 @@ type Loaded<T> = { state: "loading" } | { state: "error" } | { state: "ready"; d
 export function StatsTab({ refreshKey }: { refreshKey: number }) {
     const [range, setRange] = React.useState<Range>("all")
     const [attempt, setAttempt] = React.useState(0)
+    useAutoRefresh(() => setAttempt((a) => a + 1))
     const [res, setRes] = React.useState<Loaded<{ stats: Stats; types: TypeCount[] }>>({ state: "loading" })
     const [stale, setStale] = React.useState(false)
 
@@ -230,6 +252,7 @@ function StatsBody({ range, stats, types }: { range: Range; stats: Stats; types:
 export function LeaderboardTab({ userId, refreshKey }: { userId: string; refreshKey: number }) {
     const [range, setRange] = React.useState<Range>("all")
     const [attempt, setAttempt] = React.useState(0)
+    useAutoRefresh(() => setAttempt((a) => a + 1))
     const [res, setRes] = React.useState<Loaded<Leader[]>>({ state: "loading" })
     const [stale, setStale] = React.useState(false)
 
