@@ -20,6 +20,7 @@ type Props = {
     isEditor: boolean
     initialQueue: AppRow[]
     nowMs: number
+    driveEnabled: boolean
 }
 
 type ClaimResponse = {
@@ -75,7 +76,7 @@ function resolveView(raw: string | undefined, isEditor: boolean): View {
     return isEditor && (EDITOR_VIEWS as readonly string[]).includes(raw ?? "") ? (raw as View) : "mine"
 }
 
-export function ApplicationsClient({ userId, email, initialMine, isEditor, initialQueue, nowMs }: Props) {
+export function ApplicationsClient({ userId, email, initialMine, isEditor, initialQueue, nowMs, driveEnabled }: Props) {
     const router = useRouter()
     const searchParams = useSearchParams()
     const rawView = searchParams.get("view") ?? undefined
@@ -388,9 +389,12 @@ export function ApplicationsClient({ userId, email, initialMine, isEditor, initi
                             >
                                 {view !== "mine" ? `Editor · ${VIEW_LABELS[view]}` : "Editor"}
                                 {othersOpen > 0 && (
-                                    <span className="bg-foreground px-1.5 font-mono text-[11px] text-background">
-                                        {othersOpen}
-                                    </span>
+                                    <span
+                                        role="img"
+                                        aria-label={`${othersOpen} open request${othersOpen === 1 ? "" : "s"}`}
+                                        title={`${othersOpen} open request${othersOpen === 1 ? "" : "s"}`}
+                                        className="size-2 bg-accent"
+                                    />
                                 )}
                                 <ChevronDown className="size-4" aria-hidden />
                             </button>
@@ -433,6 +437,7 @@ export function ApplicationsClient({ userId, email, initialMine, isEditor, initi
                 {view === "queue" && (
                     <EditorTable
                         mode="queue"
+                        driveEnabled={driveEnabled}
                         userId={userId}
                         rows={queueRows}
                         now={now}
@@ -445,6 +450,7 @@ export function ApplicationsClient({ userId, email, initialMine, isEditor, initi
                 {view === "claimed" && (
                     <EditorTable
                         mode="claimed"
+                        driveEnabled={driveEnabled}
                         userId={userId}
                         rows={claimedRows}
                         now={now}
@@ -462,6 +468,7 @@ export function ApplicationsClient({ userId, email, initialMine, isEditor, initi
                 open={dialogOpen}
                 onOpenChange={setDialogOpen}
                 defaultEmail={email}
+                driveEnabled={driveEnabled}
                 now={now}
                 onSaved={(row) => {
                     setMine((rows) => upsert(rows, row))

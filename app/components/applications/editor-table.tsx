@@ -27,6 +27,7 @@ import { ExternalLinkIcon, StatusChip, TypeChip } from "./parts"
 type Props = {
     mode: "queue" | "claimed"
     userId: string
+    driveEnabled: boolean
     rows: AppRow[]
     now: Date
     onClaim: (row: AppRow) => Promise<void>
@@ -36,7 +37,7 @@ type Props = {
 }
 
 /** Layout C: sortable table, collapsing to stacked rows on small screens. */
-export function EditorTable({ mode, userId, rows, now, onClaim, onRelease, onReshare, onComplete }: Props) {
+export function EditorTable({ mode, userId, driveEnabled, rows, now, onClaim, onRelease, onReshare, onComplete }: Props) {
     const [dir, setDir] = React.useState<"asc" | "desc">("asc")
     const [typeFilter, setTypeFilter] = React.useState<string>("all")
     const [completing, setCompleting] = React.useState<AppRow | null>(null)
@@ -122,6 +123,7 @@ export function EditorTable({ mode, userId, rows, now, onClaim, onRelease, onRes
                                 row={r}
                                 mode={mode}
                                 userId={userId}
+                                driveEnabled={driveEnabled}
                                 now={now}
                                 onClaim={onClaim}
                                 onRelease={onRelease}
@@ -151,6 +153,7 @@ function EditorRow({
     row,
     mode,
     userId,
+    driveEnabled,
     now,
     onClaim,
     onRelease,
@@ -160,6 +163,7 @@ function EditorRow({
     row: AppRow
     mode: "queue" | "claimed"
     userId: string
+    driveEnabled: boolean
     now: Date
     onClaim: (row: AppRow) => Promise<void>
     onRelease: (row: AppRow) => Promise<void>
@@ -216,6 +220,7 @@ function EditorRow({
                         </Button>
                     ) : (
                         <>
+                            {!docHref && <span className="text-xs text-muted-foreground">No doc yet. Message the member.</span>}
                             {docHref && (
                                 <Button variant="outline" size="sm" asChild>
                                     <a href={docHref} target="_blank" rel="noopener noreferrer">
@@ -223,7 +228,7 @@ function EditorRow({
                                     </a>
                                 </Button>
                             )}
-                            {row.doc_source === "created" && (
+                            {row.doc_source === "created" && driveEnabled && docHref && (
                                 <Button variant="ghost" size="sm" disabled={busy} onClick={() => run(() => onReshare(row))}>
                                     Re-share to me
                                 </Button>
@@ -263,7 +268,7 @@ function CompleteDialog({
                 <DialogHeader>
                     <DialogTitle>Mark as done</DialogTitle>
                     <DialogDescription>
-                        {row ? `${row.title}: the member is emailed that the review is finished.` : ""}
+                        {row ? `${row.title}: the member gets a message in Connexus that the review is finished.` : ""}
                     </DialogDescription>
                 </DialogHeader>
                 <div className="flex flex-col gap-2">

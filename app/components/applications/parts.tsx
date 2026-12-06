@@ -53,12 +53,18 @@ export function StatusChip({ status }: { status: string }) {
     )
 }
 
-export function EditorTag({ editor }: { editor: PersonRef | null }) {
-    if (!editor) return <span className="text-xs text-muted-foreground">unclaimed</span>
+export function EditorTag({ editor, status }: { editor: PersonRef | null; status?: string }) {
+    if (!editor) {
+        return (
+            <span className="text-xs text-muted-foreground">
+                {status === "Done" ? "Editor removed" : "unclaimed"}
+            </span>
+        )
+    }
     return (
         <span className="inline-flex items-center gap-1.5 text-xs">
             <Avatar className="size-5 rounded-none">
-                {editor.avatar_url ? <AvatarImage src={editor.avatar_url} alt="" /> : null}
+                {safeHref(editor.avatar_url) ? <AvatarImage src={safeHref(editor.avatar_url) ?? undefined} alt="" /> : null}
                 <AvatarFallback className="rounded-none text-[9px]">{initials(editor.full_name)}</AvatarFallback>
             </Avatar>
             {shortName(editor.full_name)}

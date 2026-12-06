@@ -35,6 +35,7 @@ type Props = {
     open: boolean
     onOpenChange: (open: boolean) => void
     defaultEmail: string
+    driveEnabled: boolean
     now: Date
     onSaved: (row: AppRow) => void
 }
@@ -65,13 +66,19 @@ type Phase = "idle" | "saving" | "creating" | "ready" | "failed" | "confirmed"
 function Flow({
 
     defaultEmail,
+    driveEnabled,
     now,
     onSaved,
     close,
     onBusy,
 }: Omit<Props, "open" | "onOpenChange"> & { close: () => void; onBusy: (busy: boolean) => void }) {
     const [step, setStep] = React.useState(0) // 0..5 questions, 6 = result
-    const [form, setForm] = React.useState<FormState>({ ...EMPTY_FORM, email: defaultEmail })
+    const [form, setForm] = React.useState<FormState>({
+        ...EMPTY_FORM,
+        email: defaultEmail,
+        // Without Drive there is no "create for me" route; the own-doc link is required.
+        docSource: driveEnabled ? "" : "own",
+    })
     const [error, setError] = React.useState<string | null>(null)
     const [phase, setPhase] = React.useState<Phase>("idle")
     const [row, setRow] = React.useState<AppRow | null>(null)
@@ -185,10 +192,16 @@ function Flow({
     }
 
     async function createDoc(saved: AppRow) {
+        // A hung request must not leave the member watching a bar forever. A timed-out
+        // create ends in the failed state, whose "Try again" re-posts (the route reuses an
+        // existing file) and whose own-doc route always works.
+        const controller = new AbortController()
+        const timeout = window.setTimeout(() => controller.abort(), 30_000)
         setPhase("creating")
         setFailCode(null)
         try {
             const res = await fetch("/api/applications/create-doc", {
+                signal: controller.signal,
                 method: "POST",
                 headers: { "content-type": "application/json" },
                 body: JSON.stringify({ requestId: saved.id }),
@@ -212,8 +225,10 @@ function Flow({
                 setCopied(false)
             }
         } catch {
-            setFailCode("network")
+            setFailCode(controller.signal.aborted ? "timeout" : "network")
             setPhase("failed")
+        } finally {
+            window.clearTimeout(timeout)
         }
     }
 
@@ -286,7 +301,7 @@ function Flow({
                         ref={slideRef}
                         className="min-h-48 motion-safe:animate-in motion-safe:fade-in-0 motion-safe:slide-in-from-right-2 motion-safe:duration-200"
                     >
-                        <Slide step={step} form={form} set={set} error={error} now={now} />
+                        <Slide step={step} form={form} set={set} error={error} now={now} driveEnabled={driveEnabled} />
                     </div>
                     <div className="flex items-center justify-between gap-2">
                         <Button type="button" variant="ghost" onClick={back} disabled={step === 0}>
@@ -347,6 +362,7 @@ type SlideProps = {
     set: <K extends keyof FormState>(k: K, v: FormState[K]) => void
     error: string | null
     now: Date
+    driveEnabled: boolean
 }
 
 function FieldError({ id, message }: { id: string; message: string | null }) {
@@ -394,7 +410,7 @@ function Tile({
     )
 }
 
-function Slide({ step, form, set, error, now }: SlideProps) {
+function Slide({ step, form, set, error, now, driveEnabled }: SlideProps) {
     const errId = `slide-error-${step}`
     const invalid = error ? { "aria-invalid": true, "aria-describedby": errId } : {}
 
@@ -509,7 +525,13 @@ function Slide({ step, form, set, error, now }: SlideProps) {
             return (
                 <fieldset className="flex flex-col gap-3">
                     <legend className="sr-only">How to share your work</legend>
-                    <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                    {!driveEnabled && (
+                        <p className="text-sm text-muted-foreground">
+                            Create your own Google Doc and paste your prompts and responses into it. Your editor works
+                            from your link, so it is required.
+                        </p>
+                    )}
+                    <div className={`grid grid-cols-1 gap-2 sm:grid-cols-2 ${driveEnabled ? "" : "hidden"}`}>
                         <Tile
                             name="doc-source"
                             value="created"
