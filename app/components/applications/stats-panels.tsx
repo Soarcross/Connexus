@@ -6,7 +6,7 @@ import { Button } from "@/app/components/ui/button"
 import { Skeleton } from "@/app/components/ui/skeleton"
 import { getSupaBrowserClient } from "@/lib/supabase/client"
 import { APP_TYPES } from "@/lib/application-types"
-import { formatHours, initials, monthStartNewYork } from "./application-logic"
+import { formatHours, initials, monthStartNewYork, safeHref } from "./application-logic"
 import { TypeChip } from "./parts"
 
 type Range = "all" | "month"
@@ -68,6 +68,17 @@ function ErrorBox({ onRetry }: { onRetry: () => void }) {
     )
 }
 
+function StaleNote({ onRetry }: { onRetry: () => void }) {
+    return (
+        <p role="status" className="flex flex-wrap items-center gap-2 border border-border p-2 text-xs text-muted-foreground">
+            Couldn&apos;t refresh. Showing earlier numbers.
+            <button type="button" onClick={onRetry} className="text-accent underline underline-offset-2">
+                Retry
+            </button>
+        </p>
+    )
+}
+
 type Loaded<T> = { state: "loading" } | { state: "error" } | { state: "ready"; data: T }
 
 // ---------------------------------------------------------------------------
@@ -76,6 +87,7 @@ export function StatsTab({ refreshKey }: { refreshKey: number }) {
     const [range, setRange] = React.useState<Range>("all")
     const [attempt, setAttempt] = React.useState(0)
     const [res, setRes] = React.useState<Loaded<{ stats: Stats; types: TypeCount[] }>>({ state: "loading" })
+    const [stale, setStale] = React.useState(false)
 
     React.useEffect(() => {
         let cancelled = false
@@ -90,8 +102,10 @@ export function StatsTab({ refreshKey }: { refreshKey: number }) {
             const row = s.data?.[0]
             if (s.error || t.error || !row) {
                 setRes((prev) => (prev.state === "ready" ? prev : { state: "error" }))
+                setStale(true)
                 return
             }
+            setStale(false)
             setRes({
                 state: "ready",
                 data: {
@@ -130,6 +144,7 @@ export function StatsTab({ refreshKey }: { refreshKey: number }) {
                     }}
                 />
             )}
+            {res.state === "ready" && stale && <StaleNote onRetry={() => setAttempt((a) => a + 1)} />}
             {res.state === "ready" && <StatsBody range={range} stats={res.data.stats} types={res.data.types} />}
         </div>
     )
@@ -216,6 +231,7 @@ export function LeaderboardTab({ userId, refreshKey }: { userId: string; refresh
     const [range, setRange] = React.useState<Range>("all")
     const [attempt, setAttempt] = React.useState(0)
     const [res, setRes] = React.useState<Loaded<Leader[]>>({ state: "loading" })
+    const [stale, setStale] = React.useState(false)
 
     React.useEffect(() => {
         let cancelled = false
@@ -227,8 +243,10 @@ export function LeaderboardTab({ userId, refreshKey }: { userId: string; refresh
             if (cancelled) return
             if (error || !data) {
                 setRes((prev) => (prev.state === "ready" ? prev : { state: "error" }))
+                setStale(true)
                 return
             }
+            setStale(false)
             setRes({ state: "ready", data })
         })()
         return () => {
@@ -260,6 +278,7 @@ export function LeaderboardTab({ userId, refreshKey }: { userId: string; refresh
                     }}
                 />
             )}
+            {res.state === "ready" && stale && <StaleNote onRetry={() => setAttempt((a) => a + 1)} />}
             {res.state === "ready" &&
                 (res.data.length === 0 ? (
                     <p className="border border-dashed border-border p-6 text-sm text-muted-foreground">
@@ -286,7 +305,7 @@ export function LeaderboardTab({ userId, refreshKey }: { userId: string; refresh
                                         {i + 1}
                                     </span>
                                     <Avatar className="size-8 rounded-none">
-                                        {l.avatar_url ? <AvatarImage src={l.avatar_url} alt="" /> : null}
+                                        {safeHref(l.avatar_url) ? <AvatarImage src={safeHref(l.avatar_url) ?? undefined} alt="" /> : null}
                                         <AvatarFallback className="rounded-none text-xs">
                                             {initials(l.full_name)}
                                         </AvatarFallback>

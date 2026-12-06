@@ -48,6 +48,12 @@ async function postJSON(url: string, body: unknown): Promise<{ status: number; j
     return { status: res.status, json }
 }
 
+// The only 403 texts claim_application raises deliberately; anything else is not shown raw.
+const CLAIM_403_MESSAGES = new Set([
+    "You are not an editor for this application",
+    "You cannot claim your own application",
+])
+
 function upsert(rows: AppRow[], row: AppRow): AppRow[] {
     return rows.some((r) => r.id === row.id) ? rows.map((r) => (r.id === row.id ? row : r)) : [row, ...rows]
 }
@@ -170,7 +176,13 @@ export function ApplicationsClient({ userId, email, initialMine, isEditor, initi
                 return
             }
             if (status < 200 || status >= 300 || json.error) {
-                push(status === 403 && json.error ? json.error : `Could not claim ${row.title}. Try again.`)
+                push(
+                    status === 403
+                        ? CLAIM_403_MESSAGES.has(json.error ?? "")
+                            ? (json.error as string)
+                            : "You're not an editor for this type of application."
+                        : `Could not claim ${row.title}. Try again.`
+                )
                 return
             }
             const docUrl = json.docUrl ?? row.doc_url
