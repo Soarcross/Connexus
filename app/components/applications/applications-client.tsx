@@ -5,7 +5,7 @@ import { Plus } from "lucide-react"
 import { Button } from "@/app/components/ui/button"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/app/components/ui/tabs"
 import { getSupaBrowserClient } from "@/lib/supabase/client"
-import { APP_SELECT, shortName, type AppRow } from "./application-logic"
+import { APP_SELECT, isGoogleDocUrl, normalizeUrl, shortName, type AppRow } from "./application-logic"
 import { EditorTable } from "./editor-table"
 import { MemberList } from "./member-list"
 import { NewApplicationDialog } from "./new-application-dialog"
@@ -20,7 +20,13 @@ type Props = {
     nowMs: number
 }
 
-type ClaimResponse = { ok?: boolean; docUrl?: string | null; shareError?: unknown; error?: string }
+type ClaimResponse = {
+    ok?: boolean
+    docUrl?: string | null
+    shareError?: string
+    dmError?: string
+    error?: string
+}
 
 async function fetchRow(id: string): Promise<AppRow | null> {
     const { data } = await getSupaBrowserClient()
@@ -174,7 +180,6 @@ export function ApplicationsClient({ userId, email, initialMine, isEditor, initi
                 `You claimed ${row.title}.${shareNote}`,
                 docUrl ? { href: docUrl, label: "Open doc" } : undefined
             )
-            if (docUrl) window.open(docUrl, "_blank", "noopener,noreferrer")
         } catch {
             push(`Could not claim ${row.title}. Check your connection.`)
         }
@@ -203,9 +208,69 @@ export function ApplicationsClient({ userId, email, initialMine, isEditor, initi
                 return
             }
             setQueue((rows) => rows.filter((r) => r.id !== row.id))
-            push(`Marked ${row.title} done. The member has been emailed.`)
+            push(json.dmError ? `Marked ${row.title} done, but the message to the member could not be sent.` : `Marked ${row.title} done. The member has been messaged.`)
         } catch {
             push(`Could not mark ${row.title} done. Check your connection.`)
+        }
+    }
+
+    // Re-share the Drive doc to the claiming editor (claim-time share failed).
+    const reshare = async (row: AppRow) => {
+        try {
+            const { status, json } = await postJSON("/api/applications/reshare", { requestId: row.id })
+            if (status < 200 || status >= 300 || json.error) {
+                push(`Could not re-share ${row.title}. ${json.error ?? ""}`.trim())
+                return
+            }
+            if (json.shareError) {
+                push(json.shareError, json.docUrl ? { href: json.docUrl, label: "Open doc" } : undefined)
+            } else {
+                push(`Shared ${row.title} to your account.`, json.docUrl ? { href: json.docUrl, label: "Open doc" } : undefined)
+            }
+        } catch {
+            push(`Could not re-share ${row.title}. Check your connection.`)
+        }
+    }
+
+    // ---- Member: doc recovery ----------------------------------------------
+    /** Returns an error message, or null on success. */
+    const addDoc = async (row: AppRow, url: string): Promise<string | null> => {
+        const doc = normalizeUrl(url)
+        if (!isGoogleDocUrl(doc)) return "Paste a Google Docs link (docs.google.com)."
+        const { data, error } = await getSupaBrowserClient()
+            .from("application_requests")
+            .update({ doc_source: "own", doc_url: doc })
+            .eq("id", row.id)
+            .select("id")
+        if (error || !data || data.length === 0) {
+            return "We could not save that link. It may already have been claimed. Refresh and try again."
+        }
+        setMine((rows) => rows.map((r) => (r.id === row.id ? { ...r, doc_source: "own", doc_url: doc } : r)))
+        push(`Saved your doc for ${row.title}.`)
+        return null
+    }
+
+    const retryDoc = async (row: AppRow) => {
+        try {
+            const { status, json } = await postJSON("/api/applications/create-doc", { requestId: row.id })
+            if (status < 200 || status >= 300 || json.error || !json.docUrl) {
+                push(
+                    json.error === "drive_not_configured"
+                        ? "Automatic doc creation is not set up yet. Use Add your doc instead."
+                        : `Could not create the doc for ${row.title}. Try again or add your own.`
+                )
+                return
+            }
+            const docUrl = json.docUrl
+            setMine((rows) => rows.map((r) => (r.id === row.id ? { ...r, doc_url: docUrl } : r)))
+            push(
+                json.shareError
+                    ? `Doc created for ${row.title}, but sharing to ${row.contact_email} failed. Reply with a personal Gmail so we can share it.`
+                    : `Doc created for ${row.title}.`,
+                { href: docUrl, label: "Open doc" }
+            )
+        } catch {
+            push(`Could not create the doc for ${row.title}. Check your connection.`)
         }
     }
 
@@ -214,27 +279,27 @@ export function ApplicationsClient({ userId, email, initialMine, isEditor, initi
     const activeMine = mine.filter((r) => r.status !== "Cancelled")
 
     const memberSection = (
-        <MemberList rows={mine} now={now} onCancel={cancel} onNew={() => setDialogOpen(true)} />
+        <MemberList rows={mine} now={now} onCancel={cancel} onAddDoc={addDoc} onRetryDoc={retryDoc} onNew={() => setDialogOpen(true)} />
     )
 
     return (
         <div className="flex flex-col gap-6">
-            <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-                <div className="flex flex-col gap-1">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+                <div className="flex min-w-0 flex-1 basis-64 flex-col gap-1">
                     <h1 className="text-2xl font-semibold tracking-tight">Applications</h1>
                     <p className="max-w-prose text-sm text-muted-foreground">
                         Get a volunteer editor to look over something you are applying to. Status updates here as
                         editors pick things up.
                     </p>
                 </div>
-                <Button onClick={() => setDialogOpen(true)} className="shrink-0 self-start">
+                <Button onClick={() => setDialogOpen(true)} className="shrink-0 whitespace-nowrap">
                     <Plus aria-hidden /> New application
                 </Button>
             </div>
 
             {isEditor ? (
                 <Tabs defaultValue="mine" className="gap-4">
-                    <TabsList variant="line" className="w-full justify-start">
+                    <TabsList variant="line" className="h-auto w-full flex-wrap justify-start">
                         <TabsTrigger value="mine">My applications ({activeMine.length})</TabsTrigger>
                         <TabsTrigger value="queue">Queue ({queueRows.length})</TabsTrigger>
                         <TabsTrigger value="claimed">My claimed ({claimedRows.length})</TabsTrigger>
@@ -247,6 +312,7 @@ export function ApplicationsClient({ userId, email, initialMine, isEditor, initi
                             now={now}
                             onClaim={claim}
                             onRelease={release}
+                            onReshare={reshare}
                             onComplete={complete}
                         />
                     </TabsContent>
@@ -257,6 +323,7 @@ export function ApplicationsClient({ userId, email, initialMine, isEditor, initi
                             now={now}
                             onClaim={claim}
                             onRelease={release}
+                            onReshare={reshare}
                             onComplete={complete}
                         />
                     </TabsContent>
@@ -273,7 +340,6 @@ export function ApplicationsClient({ userId, email, initialMine, isEditor, initi
             <NewApplicationDialog
                 open={dialogOpen}
                 onOpenChange={setDialogOpen}
-                userId={userId}
                 defaultEmail={email}
                 now={now}
                 onSaved={(row) => setMine((rows) => upsert(rows, row))}

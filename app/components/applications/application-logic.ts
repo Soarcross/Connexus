@@ -250,3 +250,19 @@ export function validateSlide(
 export function currentMs(): number {
     return Date.now()
 }
+
+/**
+ * The URL itself when it is a plain http(s) URL, else null. Every href and
+ * window.open for a stored application_url / doc_url goes through this, so a
+ * javascript: or data: value that somehow got into the database is shown as
+ * plain text, never made clickable.
+ */
+export function safeHref(s: string | null | undefined): string | null {
+    if (!s) return null
+    return isHttpUrl(s) ? s : null
+}
+
+/** Today's date (YYYY-MM-DD) in the members' timezone, whatever the server's clock zone. */
+export function todayInNewYork(d: Date = new Date()): string {
+    return d.toLocaleDateString("en-CA", { timeZone: "America/New_York" })
+}

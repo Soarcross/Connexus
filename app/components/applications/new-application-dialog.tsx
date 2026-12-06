@@ -13,6 +13,8 @@ import {
     DialogTitle,
 } from "@/app/components/ui/dialog"
 import { getSupaBrowserClient } from "@/lib/supabase/client"
+import type { Database } from "@/types/supabase"
+import { useReducedMotion } from "./parts"
 import { APP_TYPES, APP_TYPE_VALUES } from "@/lib/application-types"
 import {
     EMPTY_FORM,
@@ -20,6 +22,7 @@ import {
     isGoogleDocUrl,
     localISODate,
     normalizeUrl,
+    safeHref,
     validateSlide,
     type AppRow,
     type FormState,
@@ -31,21 +34,27 @@ const ROW_COLUMNS =
 type Props = {
     open: boolean
     onOpenChange: (open: boolean) => void
-    userId: string
     defaultEmail: string
     now: Date
     onSaved: (row: AppRow) => void
 }
 
 export function NewApplicationDialog({ open, onOpenChange, ...rest }: Props) {
+    // While the row is being saved or the doc created, closing would strand the
+    // member without the doc link, so Escape, overlay clicks and the X are blocked.
+    const [busy, setBusy] = React.useState(false)
     return (
-        <Dialog open={open} onOpenChange={onOpenChange}>
+        <Dialog open={open} onOpenChange={(o) => (o || !busy) && onOpenChange(o)}>
             <DialogContent
                 className="min-h-[28rem] content-start sm:max-w-xl"
+                showCloseButton={!busy}
                 onOpenAutoFocus={(e) => e.preventDefault()}
+                onEscapeKeyDown={(e) => busy && e.preventDefault()}
+                onPointerDownOutside={(e) => busy && e.preventDefault()}
+                onInteractOutside={(e) => busy && e.preventDefault()}
             >
                 {/* Mounted only while open so every opening starts at slide 1. */}
-                {open && <Flow {...rest} close={() => onOpenChange(false)} />}
+                {open && <Flow {...rest} onBusy={setBusy} close={() => onOpenChange(false)} />}
             </DialogContent>
         </Dialog>
     )
@@ -54,12 +63,13 @@ export function NewApplicationDialog({ open, onOpenChange, ...rest }: Props) {
 type Phase = "idle" | "saving" | "creating" | "ready" | "failed" | "confirmed"
 
 function Flow({
-    userId,
+
     defaultEmail,
     now,
     onSaved,
     close,
-}: Omit<Props, "open" | "onOpenChange"> & { close: () => void }) {
+    onBusy,
+}: Omit<Props, "open" | "onOpenChange"> & { close: () => void; onBusy: (busy: boolean) => void }) {
     const [step, setStep] = React.useState(0) // 0..5 questions, 6 = result
     const [form, setForm] = React.useState<FormState>({ ...EMPTY_FORM, email: defaultEmail })
     const [error, setError] = React.useState<string | null>(null)
@@ -70,6 +80,7 @@ function Flow({
     const [failCode, setFailCode] = React.useState<string | null>(null)
     const [copied, setCopied] = React.useState(false)
     const slideRef = React.useRef<HTMLDivElement>(null)
+    const resultRef = React.useRef<HTMLDivElement>(null)
 
     const set = <K extends keyof FormState>(k: K, v: FormState[K]) => {
         setForm((f) => ({ ...f, [k]: v }))
@@ -89,6 +100,21 @@ function Flow({
         })
         return () => cancelAnimationFrame(id)
     }, [step])
+
+    // Report in-flight work to the dialog shell (blocks closing).
+    React.useEffect(() => {
+        onBusy(phase === "saving" || phase === "creating")
+        return () => onBusy(false)
+    }, [phase, onBusy])
+
+    // After submit, move focus to the result's primary control.
+    React.useEffect(() => {
+        if (phase !== "ready" && phase !== "failed" && phase !== "confirmed") return
+        const id = requestAnimationFrame(() => {
+            resultRef.current?.querySelector<HTMLElement>("[data-autofocus]")?.focus({ preventScroll: true })
+        })
+        return () => cancelAnimationFrame(id)
+    }, [phase])
 
     const next = () => {
         const problem = validateSlide(step, form, now, APP_TYPE_VALUES)
@@ -123,19 +149,21 @@ function Flow({
         setStep(SLIDE_COUNT)
         const supabase = getSupaBrowserClient()
         const own = form.docSource === "own"
+        // member_id is deliberately not sent: the BEFORE INSERT trigger pins it
+        // to auth.uid(). The generated Insert type still lists it as required.
+        const payload = {
+            app_type: form.appType,
+            title: form.title.trim(),
+            application_url: form.url.trim() ? normalizeUrl(form.url) : null,
+            deadline: form.noDeadline ? null : form.deadline,
+            contact_email: form.email.trim(),
+            notes: form.notes.trim() || null,
+            doc_source: own ? "own" : "created",
+            doc_url: own ? normalizeUrl(form.ownDocUrl) : null,
+        } as Database["public"]["Tables"]["application_requests"]["Insert"]
         const { data, error: insertError } = await supabase
             .from("application_requests")
-            .insert({
-                member_id: userId,
-                app_type: form.appType,
-                title: form.title.trim(),
-                application_url: form.url.trim() ? normalizeUrl(form.url) : null,
-                deadline: form.noDeadline ? null : form.deadline,
-                contact_email: form.email.trim(),
-                notes: form.notes.trim() || null,
-                doc_source: own ? "own" : "created",
-                doc_url: own ? normalizeUrl(form.ownDocUrl) : null,
-            })
+            .insert(payload)
             .select(ROW_COLUMNS)
             .single()
 
@@ -226,7 +254,7 @@ function Flow({
                                 {Array.from({ length: SLIDE_COUNT }).map((_, i) => (
                                     <span
                                         key={i}
-                                        className={`flex-1 border border-border transition-colors duration-200 ${
+                                        className={`flex-1 border border-border motion-safe:transition-colors duration-200 ${
                                             i <= step ? "bg-foreground" : ""
                                         }`}
                                     />
@@ -256,7 +284,7 @@ function Flow({
                     <div
                         key={step}
                         ref={slideRef}
-                        className="min-h-48 animate-in fade-in-0 slide-in-from-right-2 duration-200"
+                        className="min-h-48 motion-safe:animate-in motion-safe:fade-in-0 motion-safe:slide-in-from-right-2 motion-safe:duration-200"
                     >
                         <Slide step={step} form={form} set={set} error={error} now={now} />
                     </div>
@@ -271,6 +299,7 @@ function Flow({
                     </div>
                 </form>
             ) : (
+                <div ref={resultRef}>
                 <Result
                     phase={phase}
                     row={row}
@@ -290,11 +319,13 @@ function Flow({
                     }}
                     onUseOwn={async (url) => {
                         if (!row) return false
-                        const { error: updateError } = await getSupaBrowserClient()
+                        const { data: updated, error: updateError } = await getSupaBrowserClient()
                             .from("application_requests")
                             .update({ doc_source: "own", doc_url: normalizeUrl(url) })
                             .eq("id", row.id)
-                        if (updateError) return false
+                            .select("id")
+                        // 0 rows means RLS filtered it out (already claimed, or not ours).
+                        if (updateError || !updated || updated.length === 0) return false
                         onSaved({ ...row, doc_source: "own", doc_url: normalizeUrl(url) })
                         setPhase("confirmed")
                         return true
@@ -302,6 +333,7 @@ function Flow({
                     onRetry={() => row && void createDoc(row)}
                     onClose={close}
                 />
+                </div>
             )}
         </>
     )
@@ -320,7 +352,7 @@ type SlideProps = {
 function FieldError({ id, message }: { id: string; message: string | null }) {
     if (!message) return null
     return (
-        <p id={id} role="alert" className="mt-2 text-sm text-destructive animate-in fade-in-0 duration-150">
+        <p id={id} role="alert" className="mt-2 text-sm text-destructive motion-safe:animate-in motion-safe:fade-in-0 motion-safe:duration-150">
             {message}
         </p>
     )
@@ -498,7 +530,7 @@ function Slide({ step, form, set, error, now }: SlideProps) {
                         </Tile>
                     </div>
                     {form.docSource === "own" && (
-                        <div className="flex flex-col gap-1.5 border border-border p-3 animate-in fade-in-0 duration-150">
+                        <div className="flex flex-col gap-1.5 border border-border p-3 motion-safe:animate-in motion-safe:fade-in-0 motion-safe:duration-150">
                             <p className="text-xs text-muted-foreground">
                                 Create a separate Google Doc. Open Share, set General access to &ldquo;Anyone with the
                                 link&rdquo; and the role to Commenter, then paste the link here.
@@ -551,7 +583,9 @@ function DocProgress({ finished }: { finished: boolean }) {
         const id = requestAnimationFrame(() => setPct(88))
         return () => cancelAnimationFrame(id)
     }, [])
-    const width = finished ? 100 : pct
+    const reduced = useReducedMotion()
+    // Reduced motion: no creep, a static half bar until the result arrives.
+    const width = finished ? 100 : reduced ? 50 : pct
     return (
         <div
             className="h-3 w-full border border-border"
@@ -565,8 +599,8 @@ function DocProgress({ finished }: { finished: boolean }) {
                 className="h-full bg-foreground ease-out motion-reduce:transition-none"
                 style={{
                     width: `${width}%`,
-                    transitionProperty: "width",
-                    transitionDuration: finished ? "300ms" : "18s",
+                    transitionProperty: reduced ? "none" : "width",
+                    transitionDuration: reduced ? "0s" : finished ? "300ms" : "18s",
                 }}
             />
         </div>
@@ -614,7 +648,8 @@ function Result({
         )
     }
 
-    if (phase === "ready" && docUrl) {
+    const href = safeHref(docUrl)
+    if (phase === "ready" && href) {
         return (
             <div className="flex flex-col gap-4">
                 <DocProgress finished />
@@ -622,7 +657,7 @@ function Result({
                     <b>{row?.title}</b> is in the queue. Your doc is ready.
                 </p>
                 <Button size="lg" className="h-12 text-base" asChild>
-                    <a href={docUrl} target="_blank" rel="noopener noreferrer">
+                    <a href={href} data-autofocus target="_blank" rel="noopener noreferrer">
                         <FileText aria-hidden /> Open your doc
                     </a>
                 </Button>
@@ -654,7 +689,7 @@ function Result({
     if (phase === "failed") {
         const notConfigured = failCode === "drive_not_configured"
         return (
-            <div className="flex flex-col gap-4 animate-in fade-in-0 duration-200">
+            <div className="flex flex-col gap-4 motion-safe:animate-in motion-safe:fade-in-0 motion-safe:duration-200">
                 <p className="text-sm">
                     <b>{row?.title}</b> is saved and in the queue, but{" "}
                     {notConfigured
@@ -723,7 +758,7 @@ function Result({
 
     // confirmed (own doc route, or fallback saved)
     return (
-        <div className="flex flex-col gap-4 animate-in fade-in-0 duration-200">
+        <div className="flex flex-col gap-4 motion-safe:animate-in motion-safe:fade-in-0 motion-safe:duration-200">
             <p className="text-sm">
                 <b>{row?.title}</b> is in the queue. A volunteer editor will pick it up, and you&apos;ll see the status
                 change here.
@@ -732,7 +767,7 @@ function Result({
                 Keep your doc&apos;s sharing on &ldquo;Anyone with the link&rdquo; so your editor can comment.
             </p>
             <div className="flex justify-end">
-                <Button onClick={onClose}>Done</Button>
+                <Button data-autofocus onClick={onClose}>Done</Button>
             </div>
         </div>
     )

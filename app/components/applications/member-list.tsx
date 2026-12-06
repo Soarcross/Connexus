@@ -8,6 +8,7 @@ import {
     daysUntil,
     groupByDeadline,
     isUrgent,
+    safeHref,
     shortDate,
     type AppRow,
 } from "./application-logic"
@@ -17,11 +18,13 @@ type Props = {
     rows: AppRow[]
     now: Date
     onCancel: (row: AppRow) => Promise<void>
+    onAddDoc: (row: AppRow, url: string) => Promise<string | null>
+    onRetryDoc: (row: AppRow) => Promise<void>
     onNew: () => void
 }
 
 /** Layout A: deadline timeline (This week / This month / Later / No deadline). */
-export function MemberList({ rows, now, onCancel, onNew }: Props) {
+export function MemberList({ rows, now, onCancel, onAddDoc, onRetryDoc, onNew }: Props) {
     const visible = rows.filter((r) => r.status !== "Cancelled")
     const groups = groupByDeadline(visible, now)
 
@@ -46,7 +49,7 @@ export function MemberList({ rows, now, onCancel, onNew }: Props) {
                     </h3>
                     <ul>
                         {g.rows.map((r) => (
-                            <MemberRow key={r.id} row={r} now={now} onCancel={onCancel} />
+                            <MemberRow key={r.id} row={r} now={now} onCancel={onCancel} onAddDoc={onAddDoc} onRetryDoc={onRetryDoc} />
                         ))}
                     </ul>
                 </section>
@@ -59,13 +62,22 @@ function MemberRow({
     row,
     now,
     onCancel,
+    onAddDoc,
+    onRetryDoc,
 }: {
     row: AppRow
     now: Date
     onCancel: (row: AppRow) => Promise<void>
+    onAddDoc: (row: AppRow, url: string) => Promise<string | null>
+    onRetryDoc: (row: AppRow) => Promise<void>
 }) {
     const [confirming, setConfirming] = React.useState(false)
     const [busy, setBusy] = React.useState(false)
+    const [adding, setAdding] = React.useState(false)
+    const [docInput, setDocInput] = React.useState("")
+    const [docError, setDocError] = React.useState<string | null>(null)
+    const docHref = safeHref(row.doc_url)
+    const missingDoc = row.doc_source === "created" && !row.doc_url && (row.status === "Open" || row.status === "Claimed")
     const urgent = isUrgent(row.deadline, row.status, now)
     const cancellable = row.status === "Open" || row.status === "Claimed"
     const showEditor = row.status === "Claimed" || row.status === "Done"
@@ -95,9 +107,70 @@ function MemberRow({
             </div>
 
             <div className="col-start-2 flex flex-wrap items-center gap-2 md:col-start-auto md:justify-end">
-                {row.doc_url && (
+                {missingDoc && !adding && (
+                    <>
+                        <Button
+                            variant="outline"
+                            size="sm"
+                            disabled={busy}
+                            onClick={async () => {
+                                setBusy(true)
+                                await onRetryDoc(row)
+                                setBusy(false)
+                            }}
+                        >
+                            {busy ? "Creating…" : "Retry doc"}
+                        </Button>
+                        <Button variant="ghost" size="sm" onClick={() => setAdding(true)}>
+                            Add your doc
+                        </Button>
+                    </>
+                )}
+                {missingDoc && adding && (
+                    <form
+                        className="flex w-full flex-col gap-1.5"
+                        onSubmit={async (e) => {
+                            e.preventDefault()
+                            setBusy(true)
+                            const err = await onAddDoc(row, docInput)
+                            setBusy(false)
+                            if (err) setDocError(err)
+                            else setAdding(false)
+                        }}
+                    >
+                        <label htmlFor={`doc-${row.id}`} className="text-xs text-muted-foreground">
+                            Link to your Google Doc (sharing: Anyone with the link, Commenter)
+                        </label>
+                        <div className="flex gap-2">
+                            <input
+                                id={`doc-${row.id}`}
+                                value={docInput}
+                                onChange={(e) => {
+                                    setDocInput(e.target.value)
+                                    setDocError(null)
+                                }}
+                                inputMode="url"
+                                placeholder="https://docs.google.com/document/d/…"
+                                aria-invalid={docError ? true : undefined}
+                                className="h-8 min-w-0 flex-1 border border-border bg-background px-2 text-xs"
+                            />
+                            <Button type="submit" size="sm" disabled={busy}>
+                                Save
+                            </Button>
+                            <Button type="button" variant="ghost" size="sm" onClick={() => setAdding(false)}>
+                                Cancel
+                            </Button>
+                        </div>
+                        {docError && (
+                            <p role="alert" className="text-xs text-destructive">
+                                {docError}
+                            </p>
+                        )}
+                    </form>
+                )}
+                {docHref && (
                     <Button variant="outline" size="sm" asChild>
-                        <a href={row.doc_url} target="_blank" rel="noopener noreferrer">
+                        <a href={docHref} target="_blank" rel="noopener noreferrer">
                             <FileText aria-hidden /> Open doc
                         </a>
                     </Button>

@@ -4,7 +4,20 @@ import * as React from "react"
 import { ExternalLink, X } from "lucide-react"
 import { Avatar, AvatarFallback, AvatarImage } from "@/app/components/ui/avatar"
 import { appTypeChip, appTypeLabel } from "@/lib/application-types"
-import { initials, shortName, type PersonRef } from "./application-logic"
+import { initials, safeHref, shortName, type PersonRef } from "./application-logic"
+
+/** True when the user asked the OS for reduced motion. SSR-safe (false on the server). */
+export function useReducedMotion(): boolean {
+    return React.useSyncExternalStore(
+        (cb) => {
+            const mq = window.matchMedia("(prefers-reduced-motion: reduce)")
+            mq.addEventListener("change", cb)
+            return () => mq.removeEventListener("change", cb)
+        },
+        () => window.matchMedia("(prefers-reduced-motion: reduce)").matches,
+        () => false
+    )
+}
 
 /** Current time that is stable across SSR + hydration, then follows the real clock. */
 export function useNow(initialMs: number): Date {
@@ -54,10 +67,11 @@ export function EditorTag({ editor }: { editor: PersonRef | null }) {
 }
 
 export function ExternalLinkIcon({ href, label }: { href: string | null; label: string }) {
-    if (!href) return null
+    const safe = safeHref(href)
+    if (!safe) return null
     return (
         <a
-            href={href}
+            href={safe}
             target="_blank"
             rel="noopener noreferrer"
             aria-label={label}
@@ -84,7 +98,7 @@ export function useNotices() {
     const push = React.useCallback(
         (text: string, link?: { href: string; label: string }) => {
             const id = nextId.current++
-            setNotices((n) => [...n.slice(-3), { id, text, href: link?.href, linkLabel: link?.label }])
+            setNotices((n) => [...n.slice(-3), { id, text, href: safeHref(link?.href) ?? undefined, linkLabel: link?.label }])
             window.setTimeout(() => dismiss(id), 9000)
         },
         [dismiss]
@@ -102,7 +116,7 @@ export function NoticeStack({ notices, onDismiss }: { notices: Notice[]; onDismi
             {notices.map((n) => (
                 <div
                     key={n.id}
-                    className="pointer-events-auto flex items-start gap-3 border-2 border-border bg-background p-3 text-sm animate-in fade-in-0 slide-in-from-bottom-2 duration-200"
+                    className="pointer-events-auto flex items-start gap-3 border-2 border-border bg-background p-3 text-sm motion-safe:animate-in motion-safe:fade-in-0 motion-safe:slide-in-from-bottom-2 motion-safe:duration-200"
                 >
                     <p className="flex-1">
                         {n.text}

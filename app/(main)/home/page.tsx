@@ -8,7 +8,7 @@ import { PeopleCarousel } from "@/app/components/home/people-carousel"
 import { categoryChip, categoryIcon } from "@/lib/category-colors"
 import { activeFilter } from "@/lib/lifecycle"
 import { appTypeChip, appTypeLabel } from "@/lib/application-types"
-import { shortDate } from "@/app/components/applications/application-logic"
+import { shortDate, todayInNewYork } from "@/app/components/applications/application-logic"
 
 const CATEGORIES = ["Internships", "Jobs", "Research", "Scholarships", "Competitions", "Volunteering", "Programs"]
 
@@ -197,7 +197,7 @@ export default async function HomePage() {
     .eq("member_id", user.id)
     .in("status", ["Open", "Claimed"])
     .not("deadline", "is", null)
-    .gte("deadline", new Date().toISOString().slice(0, 10))
+    .gte("deadline", todayInNewYork())
     .order("deadline", { ascending: true })
     .limit(3),
   ])

@@ -3,15 +3,15 @@ import { Skeleton } from "@/app/components/ui/skeleton"
 export default function Loading() {
     return (
         <div className="flex flex-col gap-6">
-            <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-                <div className="flex flex-col gap-1">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+                <div className="flex min-w-0 flex-1 basis-64 flex-col gap-1">
                     <h1 className="text-2xl font-semibold tracking-tight">Applications</h1>
                     <p className="max-w-prose text-sm text-muted-foreground">
                         Get a volunteer editor to look over something you are applying to. Status updates here as
                         editors pick things up.
                     </p>
                 </div>
-                <Skeleton className="h-9 w-44 shrink-0 self-start" />
+                <Skeleton className="h-9 w-44 shrink-0" />
             </div>
 
             <section className="flex flex-col gap-3" aria-busy="true" aria-label="Loading your applications">

@@ -17,6 +17,7 @@ import {
     countdownText,
     daysUntil,
     isUrgent,
+    safeHref,
     shortDate,
     shortName,
     type AppRow,
@@ -29,11 +30,12 @@ type Props = {
     now: Date
     onClaim: (row: AppRow) => Promise<void>
     onRelease: (row: AppRow) => Promise<void>
+    onReshare: (row: AppRow) => Promise<void>
     onComplete: (row: AppRow, message: string) => Promise<void>
 }
 
 /** Layout C: sortable table, collapsing to stacked rows on small screens. */
-export function EditorTable({ mode, rows, now, onClaim, onRelease, onComplete }: Props) {
+export function EditorTable({ mode, rows, now, onClaim, onRelease, onReshare, onComplete }: Props) {
     const [dir, setDir] = React.useState<"asc" | "desc">("asc")
     const [typeFilter, setTypeFilter] = React.useState<string>("all")
     const [completing, setCompleting] = React.useState<AppRow | null>(null)
@@ -70,6 +72,7 @@ export function EditorTable({ mode, rows, now, onClaim, onRelease, onComplete }:
                         : "You have not claimed anything yet. Pick one from the queue."}
                 </p>
             ) : (
+                <div className="overflow-x-auto">
                 <table className="w-full border-collapse border border-border text-sm">
                     <thead>
                         <tr className="bg-muted text-left text-[11px] uppercase tracking-wider">
@@ -120,11 +123,13 @@ export function EditorTable({ mode, rows, now, onClaim, onRelease, onComplete }:
                                 now={now}
                                 onClaim={onClaim}
                                 onRelease={onRelease}
+                                onReshare={onReshare}
                                 onDone={() => setCompleting(r)}
                             />
                         ))}
                     </tbody>
                 </table>
+                </div>
             )}
 
             <CompleteDialog
@@ -146,6 +151,7 @@ function EditorRow({
     now,
     onClaim,
     onRelease,
+    onReshare,
     onDone,
 }: {
     row: AppRow
@@ -153,6 +159,7 @@ function EditorRow({
     now: Date
     onClaim: (row: AppRow) => Promise<void>
     onRelease: (row: AppRow) => Promise<void>
+    onReshare: (row: AppRow) => Promise<void>
     onDone: () => void
 }) {
     const [busy, setBusy] = React.useState(false)
@@ -165,6 +172,7 @@ function EditorRow({
             setBusy(false)
         }
     }
+    const docHref = safeHref(row.doc_url)
     const memberName = shortName(row.member?.full_name ?? null).replace("An editor", "A member")
 
     return (
@@ -184,7 +192,7 @@ function EditorRow({
                     <ExternalLinkIcon href={row.application_url} label={`Open the ${row.title} application page`} />
                 </span>
                 <span className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-muted-foreground md:hidden">
-                    <TypeChip type={row.app_type} /> {memberName}
+                    <TypeChip type={row.app_type} /> <span className="sm:hidden"><StatusChip status={row.status} /></span> {memberName}
                 </span>
             </td>
             <td className="hidden px-2.5 py-2.5 md:table-cell">{memberName}</td>
@@ -199,11 +207,16 @@ function EditorRow({
                         </Button>
                     ) : (
                         <>
-                            {row.doc_url && (
+                            {docHref && (
                                 <Button variant="outline" size="sm" asChild>
-                                    <a href={row.doc_url} target="_blank" rel="noopener noreferrer">
+                                    <a href={docHref} target="_blank" rel="noopener noreferrer">
                                         <FileText aria-hidden /> Open doc
                                     </a>
+                                </Button>
+                            )}
+                            {row.doc_source === "created" && (
+                                <Button variant="ghost" size="sm" disabled={busy} onClick={() => run(() => onReshare(row))}>
+                                    Re-share to me
                                 </Button>
                             )}
                             <Button variant="ghost" size="sm" disabled={busy} onClick={() => run(() => onRelease(row))}>
