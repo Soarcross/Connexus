@@ -113,6 +113,8 @@ export function ApplicationEditorsPanel({ endpoint, people, chapters, chapterId 
             await load()
         } catch (err) {
             setError(errorMessage(err, "Failed to update editor access."))
+            // A 500 can follow a revoke that did succeed, so refresh the list anyway.
+            void load()
         } finally {
             setBusyKey(null)
         }
