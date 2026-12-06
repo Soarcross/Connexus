@@ -1,9 +1,10 @@
 "use client"
 
 import * as React from "react"
-import { Plus } from "lucide-react"
+import { ChevronDown, Plus } from "lucide-react"
+import { useRouter } from "next/navigation"
 import { Button } from "@/app/components/ui/button"
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/app/components/ui/tabs"
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/app/components/ui/dropdown-menu"
 import { getSupaBrowserClient } from "@/lib/supabase/client"
 import { APP_SELECT, isGoogleDocUrl, normalizeUrl, shortName, type AppRow } from "./application-logic"
 import { EditorTable } from "./editor-table"
@@ -19,6 +20,7 @@ type Props = {
     isEditor: boolean
     initialQueue: AppRow[]
     nowMs: number
+    initialView?: string
 }
 
 type ClaimResponse = {
@@ -58,7 +60,28 @@ function upsert(rows: AppRow[], row: AppRow): AppRow[] {
     return rows.some((r) => r.id === row.id) ? rows.map((r) => (r.id === row.id ? row : r)) : [row, ...rows]
 }
 
-export function ApplicationsClient({ userId, email, initialMine, isEditor, initialQueue, nowMs }: Props) {
+const EDITOR_VIEWS = ["queue", "claimed", "stats", "leaderboard"] as const
+export type View = "mine" | (typeof EDITOR_VIEWS)[number]
+const VIEW_LABELS: Record<View, string> = {
+    mine: "My applications",
+    queue: "Queue",
+    claimed: "My claimed",
+    stats: "Stats",
+    leaderboard: "Leaderboard",
+}
+
+function resolveView(raw: string | undefined, isEditor: boolean): View {
+    if (raw === "mine") return "mine"
+    return isEditor && (EDITOR_VIEWS as readonly string[]).includes(raw ?? "") ? (raw as View) : "mine"
+}
+
+export function ApplicationsClient({ userId, email, initialMine, isEditor, initialQueue, nowMs, initialView }: Props) {
+    const router = useRouter()
+    const [view, setView] = React.useState<View>(() => resolveView(initialView, isEditor))
+    const selectView = (v: View) => {
+        setView(v)
+        router.replace(`?view=${v}`, { scroll: false })
+    }
     const now = useNow(nowMs)
     const { notices, push, dismiss } = useNotices()
     const [mine, setMine] = React.useState<AppRow[]>(initialMine)
@@ -292,7 +315,9 @@ export function ApplicationsClient({ userId, email, initialMine, isEditor, initi
         }
     }
 
-    const queueRows = queue.filter((r) => r.member_id !== userId && r.status === "Open")
+    // Own Open requests are shown too (labelled "Yours", no claim button).
+    const queueRows = queue.filter((r) => r.status === "Open")
+    const othersOpen = queueRows.filter((r) => r.member_id !== userId).length
     const claimedRows = queue.filter((r) => r.status === "Claimed" && r.editor_id === userId)
     const activeMine = mine.filter((r) => r.status !== "Cancelled")
 
@@ -315,60 +340,105 @@ export function ApplicationsClient({ userId, email, initialMine, isEditor, initi
                 </Button>
             </div>
 
-            {isEditor ? (
-                <Tabs defaultValue="mine" className="gap-4">
-                    <TabsList variant="line" className="h-auto w-full flex-wrap justify-start">
-                        <TabsTrigger value="mine">My applications ({activeMine.length})</TabsTrigger>
-                        <TabsTrigger value="queue">Queue ({queueRows.length})</TabsTrigger>
-                        <TabsTrigger value="claimed">My claimed ({claimedRows.length})</TabsTrigger>
-                        <TabsTrigger value="stats">Stats</TabsTrigger>
-                        <TabsTrigger value="leaderboard">Leaderboard</TabsTrigger>
-                    </TabsList>
-                    <TabsContent value="mine">{memberSection}</TabsContent>
-                    <TabsContent value="queue">
-                        <EditorTable
-                            mode="queue"
-                            rows={queueRows}
-                            now={now}
-                            onClaim={claim}
-                            onRelease={release}
-                            onReshare={reshare}
-                            onComplete={complete}
-                        />
-                    </TabsContent>
-                    <TabsContent value="claimed">
-                        <EditorTable
-                            mode="claimed"
-                            rows={claimedRows}
-                            now={now}
-                            onClaim={claim}
-                            onRelease={release}
-                            onReshare={reshare}
-                            onComplete={complete}
-                        />
-                    </TabsContent>
-                    <TabsContent value="stats">
-                        <StatsTab refreshKey={statsKey} />
-                    </TabsContent>
-                    <TabsContent value="leaderboard">
-                        <LeaderboardTab userId={userId} refreshKey={statsKey} />
-                    </TabsContent>
-                </Tabs>
-            ) : (
-                <section className="flex flex-col gap-3" aria-labelledby="my-apps-heading">
-                    <h2 id="my-apps-heading" className="text-xl font-semibold tracking-tight">
-                        My applications
-                    </h2>
-                    {memberSection}
-                </section>
-            )}
+            <nav aria-label="Applications sections" className="flex flex-wrap items-end gap-x-1 border-b border-border">
+                <button
+                    type="button"
+                    aria-current={view === "mine" ? "page" : undefined}
+                    onClick={() => selectView("mine")}
+                    className={`-mb-px border-b-2 px-3 py-2 text-sm whitespace-nowrap ${
+                        view === "mine"
+                            ? "border-foreground font-semibold"
+                            : "border-transparent text-muted-foreground hover:text-foreground"
+                    }`}
+                >
+                    My applications ({activeMine.length})
+                </button>
+                {isEditor && (
+                    <DropdownMenu>
+                        <DropdownMenuTrigger asChild>
+                            <button
+                                type="button"
+                                className={`-mb-px inline-flex items-center gap-1.5 border-b-2 px-3 py-2 text-sm whitespace-nowrap ${
+                                    view !== "mine"
+                                        ? "border-foreground font-semibold"
+                                        : "border-transparent text-muted-foreground hover:text-foreground"
+                                }`}
+                            >
+                                {view !== "mine" ? `Editor · ${VIEW_LABELS[view]}` : "Editor"}
+                                {othersOpen > 0 && (
+                                    <span className="bg-foreground px-1.5 font-mono text-[11px] text-background">
+                                        {othersOpen}
+                                    </span>
+                                )}
+                                <ChevronDown className="size-4" aria-hidden />
+                            </button>
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent align="start" className="w-56">
+                            {EDITOR_VIEWS.map((v) => (
+                                <DropdownMenuItem
+                                    key={v}
+                                    onSelect={() => selectView(v)}
+                                    aria-current={view === v ? "page" : undefined}
+                                    className={view === v ? "bg-muted font-semibold" : undefined}
+                                >
+                                    <span className="flex-1">{VIEW_LABELS[v]}</span>
+                                    {v === "claimed" && (
+                                        <span className="font-mono text-[11px] text-muted-foreground">
+                                            {claimedRows.length}
+                                        </span>
+                                    )}
+                                    {v === "queue" && (
+                                        <span className="font-mono text-[11px] text-muted-foreground">
+                                            {queueRows.length}
+                                        </span>
+                                    )}
+                                </DropdownMenuItem>
+                            ))}
+                        </DropdownMenuContent>
+                    </DropdownMenu>
+                )}
+            </nav>
+
+            <div className="flex flex-col gap-3" role="region" aria-label={view === "mine" ? "My applications" : VIEW_LABELS[view]}>
+                {view === "mine" && memberSection}
+                {view === "queue" && (
+                    <EditorTable
+                        mode="queue"
+                        userId={userId}
+                        rows={queueRows}
+                        now={now}
+                        onClaim={claim}
+                        onRelease={release}
+                        onReshare={reshare}
+                        onComplete={complete}
+                    />
+                )}
+                {view === "claimed" && (
+                    <EditorTable
+                        mode="claimed"
+                        userId={userId}
+                        rows={claimedRows}
+                        now={now}
+                        onClaim={claim}
+                        onRelease={release}
+                        onReshare={reshare}
+                        onComplete={complete}
+                    />
+                )}
+                {view === "stats" && <StatsTab refreshKey={statsKey} />}
+                {view === "leaderboard" && <LeaderboardTab userId={userId} refreshKey={statsKey} />}
+            </div>
 
             <NewApplicationDialog
                 open={dialogOpen}
                 onOpenChange={setDialogOpen}
                 defaultEmail={email}
                 now={now}
-                onSaved={(row) => setMine((rows) => upsert(rows, row))}
+                onSaved={(row) => {
+                    setMine((rows) => upsert(rows, row))
+                    // An editor who submits sees it in the queue at once (realtime catches up later).
+                    if (isEditor && row.status === "Open") setQueue((rows) => upsert(rows, row))
+                }}
             />
             <NoticeStack notices={notices} onDismiss={dismiss} />
         </div>

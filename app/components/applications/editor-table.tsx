@@ -26,6 +26,7 @@ import { ExternalLinkIcon, StatusChip, TypeChip } from "./parts"
 
 type Props = {
     mode: "queue" | "claimed"
+    userId: string
     rows: AppRow[]
     now: Date
     onClaim: (row: AppRow) => Promise<void>
@@ -35,7 +36,7 @@ type Props = {
 }
 
 /** Layout C: sortable table, collapsing to stacked rows on small screens. */
-export function EditorTable({ mode, rows, now, onClaim, onRelease, onReshare, onComplete }: Props) {
+export function EditorTable({ mode, userId, rows, now, onClaim, onRelease, onReshare, onComplete }: Props) {
     const [dir, setDir] = React.useState<"asc" | "desc">("asc")
     const [typeFilter, setTypeFilter] = React.useState<string>("all")
     const [completing, setCompleting] = React.useState<AppRow | null>(null)
@@ -120,6 +121,7 @@ export function EditorTable({ mode, rows, now, onClaim, onRelease, onReshare, on
                                 key={r.id}
                                 row={r}
                                 mode={mode}
+                                userId={userId}
                                 now={now}
                                 onClaim={onClaim}
                                 onRelease={onRelease}
@@ -148,6 +150,7 @@ export function EditorTable({ mode, rows, now, onClaim, onRelease, onReshare, on
 function EditorRow({
     row,
     mode,
+    userId,
     now,
     onClaim,
     onRelease,
@@ -156,6 +159,7 @@ function EditorRow({
 }: {
     row: AppRow
     mode: "queue" | "claimed"
+    userId: string
     now: Date
     onClaim: (row: AppRow) => Promise<void>
     onRelease: (row: AppRow) => Promise<void>
@@ -189,6 +193,9 @@ function EditorRow({
             <td className="px-2.5 py-2.5">
                 <span className="flex items-center gap-1.5 font-semibold">
                     <span className="break-words">{row.title}</span>
+                    {row.member_id === userId && (
+                        <span className="border border-accent px-1 font-mono text-[10px] lowercase text-accent">Yours</span>
+                    )}
                     <ExternalLinkIcon href={row.application_url} label={`Open the ${row.title} application page`} />
                 </span>
                 <span className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-muted-foreground md:hidden">
@@ -201,7 +208,9 @@ function EditorRow({
             </td>
             <td className="px-2.5 py-2.5">
                 <div className="flex flex-wrap justify-end gap-1.5">
-                    {mode === "queue" ? (
+                    {mode === "queue" && row.member_id === userId ? (
+                        <span className="text-xs text-muted-foreground">Your request</span>
+                    ) : mode === "queue" ? (
                         <Button size="sm" disabled={busy} onClick={() => run(() => onClaim(row))}>
                             {busy ? "Claiming…" : "Edit this"}
                         </Button>
