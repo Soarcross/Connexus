@@ -90,7 +90,15 @@ export async function POST(req: NextRequest) {
             console.error("chapter set-editor: failed to revoke", error.code)
             return NextResponse.json({ error: "Failed to revoke editor access." }, { status: 500 })
         }
-        released = await releaseClaimsAfterRevoke(admin, { profileId, appType, chapterId })
+        const result = await releaseClaimsAfterRevoke(admin, { profileId, appType, chapterId })
+        if (result.error) {
+            console.error("chapter set-editor: editor revoked but release failed", result.error)
+            return NextResponse.json(
+                { error: "Editor removed, but their claimed applications could not be released. Try revoking again." },
+                { status: 500 }
+            )
+        }
+        released = result.released
     }
 
     return NextResponse.json({ success: true, released })

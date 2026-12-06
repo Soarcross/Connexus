@@ -9,12 +9,12 @@ import type { Database } from "@/types/supabase"
  * Call with the service-role client: the guard trigger on application_requests
  * lets service_role (auth.uid() is null) change status/editor_id/claimed_at.
  * A scoped (chapter) revoke only releases that chapter's requests; a national
- * revoke releases the type everywhere. Returns how many requests were released.
+ * revoke releases the type everywhere. Returns how many requests were released, and an error string if the release failed.
  */
 export async function releaseClaimsAfterRevoke(
     admin: SupabaseClient<Database>,
     opts: { profileId: string; appType: string; chapterId: string | null }
-): Promise<number> {
+): Promise<{ released: number; error: string | null }> {
     let q = admin
         .from("application_requests")
         .update({ status: "Open", editor_id: null, claimed_at: null })
@@ -25,7 +25,7 @@ export async function releaseClaimsAfterRevoke(
     const { data, error } = await q.select("id")
     if (error) {
         console.error("release claims: failed", error.code)
-        return 0
+        return { released: 0, error: error.message }
     }
-    return data?.length ?? 0
+    return { released: data?.length ?? 0, error: null }
 }

@@ -14,11 +14,6 @@ export default function Loading() {
                 <Skeleton className="h-9 w-44 shrink-0" />
             </div>
 
-            <div className="flex flex-wrap items-end gap-1 border-b border-border" aria-hidden>
-                <Skeleton className="h-9 w-44" />
-                <Skeleton className="h-9 w-24" />
-            </div>
-
             <section className="flex flex-col gap-3" aria-busy="true" aria-label="Loading your applications">
                 <h2 className="text-xl font-semibold tracking-tight">My applications</h2>
                 {[3, 2].map((count, g) => (

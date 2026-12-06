@@ -531,16 +531,18 @@ function Slide({ step, form, set, error, now, driveEnabled }: SlideProps) {
                             from your link, so it is required.
                         </p>
                     )}
-                    <div className={`grid grid-cols-1 gap-2 sm:grid-cols-2 ${driveEnabled ? "" : "hidden"}`}>
-                        <Tile
-                            name="doc-source"
-                            value="created"
-                            title="Create a Google Doc for me"
-                            checked={form.docSource === "created"}
-                            onChange={() => set("docSource", "created")}
-                        >
-                            We create it and share it to your email. You paste your prompts and responses in.
-                        </Tile>
+                    <div className={`grid grid-cols-1 gap-2 ${driveEnabled ? "sm:grid-cols-2" : ""}`}>
+                        {driveEnabled && (
+                            <Tile
+                                name="doc-source"
+                                value="created"
+                                title="Create a Google Doc for me"
+                                checked={form.docSource === "created"}
+                                onChange={() => set("docSource", "created")}
+                            >
+                                We create it and share it to your email. You paste your prompts and responses in.
+                            </Tile>
+                        )}
                         <Tile
                             name="doc-source"
                             value="own"
@@ -554,8 +556,8 @@ function Slide({ step, form, set, error, now, driveEnabled }: SlideProps) {
                     {form.docSource === "own" && (
                         <div className="flex flex-col gap-1.5 border border-border p-3 motion-safe:animate-in motion-safe:fade-in-0 motion-safe:duration-150">
                             <p className="text-xs text-muted-foreground">
-                                Create a separate Google Doc. Open Share, set General access to &ldquo;Anyone with the
-                                link&rdquo; and the role to Commenter, then paste the link here.
+                                Create your own Google Doc, set link sharing to &ldquo;Anyone with the link:
+                                Commenter&rdquo;, then paste the link here. The link is required.
                             </p>
                             <label htmlFor="own-doc" className="text-sm font-medium">
                                 Link to your doc
