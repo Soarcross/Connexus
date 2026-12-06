@@ -1,6 +1,6 @@
 import { createSupabaseServerClient } from "@/lib/supabase/server"
 import { createSupabaseAdminClient } from "@/lib/supabase/admin"
-import { createApplicationDoc, isDriveConfigured, shareDoc } from "@/lib/google-drive"
+import { createApplicationDoc, deleteDoc, isDriveConfigured, shareDoc } from "@/lib/google-drive"
 import { NextRequest, NextResponse } from "next/server"
 import { z } from "zod"
 
@@ -39,16 +39,27 @@ export async function POST(req: NextRequest) {
     if (row.doc_source !== "created") {
         return NextResponse.json({ error: "This application uses your own document." }, { status: 400 })
     }
-    if (row.google_file_id) {
-        // Already created (double click, retry): hand back the existing link.
-        return NextResponse.json({ docUrl: row.doc_url })
-    }
     if (row.status === "Cancelled") {
         return NextResponse.json({ error: "This application was cancelled." }, { status: 409 })
     }
 
     if (!isDriveConfigured()) {
         return NextResponse.json({ error: "drive_not_configured" }, { status: 503 })
+    }
+
+    if (row.google_file_id) {
+        // Already created (retry after a failed share, double click): re-attempt
+        // the share. Granting the same email/role again is harmless.
+        try {
+            await shareDoc(row.google_file_id, row.contact_email, "writer")
+            return NextResponse.json({ docUrl: row.doc_url })
+        } catch (err) {
+            console.error("create-doc: reshare failed", err instanceof Error ? err.message : "unknown")
+            return NextResponse.json({
+                docUrl: row.doc_url,
+                shareError: "The document exists but could not be shared with your contact email.",
+            })
+        }
     }
 
     const admin = createSupabaseAdminClient()
@@ -83,6 +94,20 @@ export async function POST(req: NextRequest) {
         .eq("id", requestId)
         .is("google_file_id", null)
         .select("id")
+    if (!saveError && (!saved || saved.length === 0)) {
+        // A concurrent request saved first. Drop our duplicate, return theirs.
+        try {
+            await deleteDoc(doc.fileId)
+        } catch (err) {
+            console.error("create-doc: duplicate cleanup failed", err instanceof Error ? err.message : "unknown")
+        }
+        const { data: winner } = await supabase
+            .from("application_requests")
+            .select("doc_url")
+            .eq("id", requestId)
+            .maybeSingle()
+        if (winner?.doc_url) return NextResponse.json({ docUrl: winner.doc_url })
+    }
     if (saveError || !saved || saved.length === 0) {
         console.error("create-doc: failed to save doc link", saveError?.code ?? "no row updated")
         return NextResponse.json({ error: "The document was created but could not be saved. Please try again." }, { status: 500 })

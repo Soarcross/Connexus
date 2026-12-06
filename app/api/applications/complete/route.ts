@@ -45,16 +45,17 @@ export async function POST(req: NextRequest) {
     try {
         // Find-or-create, same lookup as profile-view.tsx's handleStartConversation.
         const memberId = done.member_id
-        const { data: existing, error: findError } = await supabase
+        const { data: existingRows, error: findError } = await supabase
             .from("conversations")
             .select("id")
             .or(
                 `and(participant_1.eq.${user.id},participant_2.eq.${memberId}),and(participant_1.eq.${memberId},participant_2.eq.${user.id})`
             )
-            .maybeSingle()
+            .order("created_at", { ascending: true })
+            .limit(1)
         if (findError) throw findError
 
-        let conversationId = existing?.id
+        let conversationId = existingRows?.[0]?.id
         if (!conversationId) {
             const { data: created, error: createError } = await supabase
                 .from("conversations")
@@ -72,10 +73,11 @@ export async function POST(req: NextRequest) {
 
         // chat-window.tsx bumps last_message_at after every send; do the same
         // so the thread sorts to the top of the member's list.
-        await supabase
+        const { error: touchError } = await supabase
             .from("conversations")
             .update({ last_message_at: new Date().toISOString() })
             .eq("id", conversationId)
+        if (touchError) throw touchError
     } catch (err) {
         console.error("complete: DM failed", err instanceof Error ? err.message : "unknown")
         dmError = "The application is marked done, but the message to the member could not be sent."

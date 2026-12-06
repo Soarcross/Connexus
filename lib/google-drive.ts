@@ -127,6 +127,22 @@ export async function createApplicationDoc(title: string): Promise<DriveDoc> {
     return { fileId: json.id, url }
 }
 
+/** Best-effort cleanup of a file we created but could not save. */
+export async function deleteDoc(fileId: string): Promise<void> {
+    const token = await getAccessToken()
+    const res = await fetch(`https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}`, {
+        method: "DELETE",
+        headers: { Authorization: `Bearer ${token}` },
+        cache: "no-store",
+    })
+    if (!res.ok && res.status !== 404) {
+        throw new DriveError("request_failed", "Could not delete the Google Doc.", res.status)
+    }
+}
+
+// Notification emails are off on purpose: with them on, a member could make the
+// platform account send Google share emails (member-chosen title) to any
+// address. Callers hand the link back in the API response instead.
 export async function shareDoc(
     fileId: string,
     email: string,
@@ -134,7 +150,7 @@ export async function shareDoc(
 ): Promise<void> {
     const token = await getAccessToken()
     const res = await fetch(
-        `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}/permissions?sendNotificationEmail=true`,
+        `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}/permissions?sendNotificationEmail=false`,
         {
             method: "POST",
             headers: {

@@ -43,11 +43,13 @@ type Props = {
      * Chapter admin: omit; the scope is fixed to the admin's own chapter.
      */
     chapters?: EditorChapter[]
+    /** Chapter admin: the chapter every grant is scoped to. */
+    chapterId?: string
 }
 
 const NATIONAL = "national"
 
-export function ApplicationEditorsPanel({ endpoint, people, chapters }: Props) {
+export function ApplicationEditorsPanel({ endpoint, people, chapters, chapterId }: Props) {
     const [editors, setEditors] = useState<EditorRow[]>([])
     const [loading, setLoading] = useState(true)
     const [error, setError] = useState<string | null>(null)
@@ -79,7 +81,7 @@ export function ApplicationEditorsPanel({ endpoint, people, chapters }: Props) {
     }, [load])
 
     // The chapter scope a grant/revoke applies to; null = national.
-    const selectedChapterId = isPlatform && scope !== NATIONAL ? scope : null
+    const selectedChapterId = isPlatform ? (scope !== NATIONAL ? scope : null) : (chapterId ?? null)
 
     function hasGrant(profileId: string, appType: AppType, chapterId: string | null) {
         return editors.some(

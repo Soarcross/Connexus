@@ -601,6 +601,7 @@ export function ChapterAdminDashboard({ chapterId, chapterName, chapterLogoUrl, 
                 <TabsContent value="editors" className="mt-6">
                     <ApplicationEditorsPanel
                         endpoint="/api/chapter-admin/set-editor"
+                        chapterId={chapterId}
                         people={members.map(m => ({ id: m.id, full_name: m.full_name }))}
                     />
                 </TabsContent>

@@ -70,6 +70,9 @@ export async function POST(req: NextRequest) {
                 granted_by: user.id,
             })
             if (error && error.code !== "23505") {
+                if (error.code === "23503") {
+                    return NextResponse.json({ error: "Unknown member or chapter." }, { status: 400 })
+                }
                 console.error("chapter set-editor: failed to grant", error.code)
                 return NextResponse.json({ error: "Failed to grant editor access." }, { status: 500 })
             }
