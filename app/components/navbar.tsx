@@ -22,7 +22,7 @@ import {
     SheetTitle,
     SheetTrigger,
 } from "@/app/components/ui/sheet"
-import { Home, Users, Briefcase, Info, Mail, Search, LogOut, User, Menu, MessageCircle, Newspaper, School } from "lucide-react"
+import { Home, Users, Briefcase, Info, Mail, Search, LogOut, User, Menu, MessageCircle, Newspaper, School, FileText, ChevronDown } from "lucide-react"
 import Link from "next/link"
 import Image from "next/image"
 
@@ -35,10 +35,16 @@ type Props = {
     isChapterAdmin?: boolean
 }
 
-const NAV_TABS = [
+// Primary links: always visible on desktop, and first in the mobile sheet.
+const PRIMARY_TABS = [
+    { label: "Applications", href: "/applications", icon: FileText },
+    { label: "Opportunities", href: "/opportunities", icon: Briefcase },
+]
+
+// Secondary links: the desktop "More" dropdown, and the "More" group in the sheet.
+const MORE_TABS = [
     { label: "Home", href: "/home", icon: Home },
     { label: "People", href: "/people", icon: Users },
-    { label: "Opportunities", href: "/opportunities", icon: Briefcase },
     { label: "Chapters", href: "/chapters", icon: School },
     { label: "Community", href: "/community", icon: Newspaper },
 ]
@@ -108,10 +114,18 @@ export function Navbar({ userId, avatarUrl, fullName, isAdmin, chapterName, isCh
         }
     }
 
+    // Prefix match so nested routes (/applications/123) keep their tab active.
+    function isActive(href: string) {
+        return pathname === href || pathname.startsWith(href + "/")
+    }
+
+    const moreActive =
+        MORE_TABS.some(({ href }) => isActive(href)) || (!!userId && isActive("/messages"))
+
     function tabClass(active: boolean) {
         return `relative flex h-14 items-center text-sm font-medium transition-colors whitespace-nowrap ${
             active
-                ? "text-foreground after:absolute after:inset-x-0 after:bottom-0 after:h-0.5 after:rounded-full after:bg-foreground"
+                ? "text-foreground after:absolute after:inset-x-0 after:bottom-0 after:h-0.5 after:bg-foreground"
                 : "text-muted-foreground hover:text-foreground"
         }`
     }
@@ -160,21 +174,55 @@ export function Navbar({ userId, avatarUrl, fullName, isAdmin, chapterName, isCh
                     at `lg`; the mobile Sheet below covers everything under
                     that, including the old md-lg icon-only tablet range. */}
                 <nav className="hidden lg:flex items-center gap-6 ml-auto">
-                    {NAV_TABS.map(({ label, href }) => (
-                        <Link key={href} href={href} className={tabClass(pathname === href)}>
+                    {PRIMARY_TABS.map(({ label, href }) => (
+                        <Link key={href} href={href} className={tabClass(isActive(href))}>
                             {label}
                         </Link>
                     ))}
-                    {userId && (
-                        <Link href="/messages" className={tabClass(pathname.startsWith("/messages"))}>
-                            Messages
-                            {unreadCount > 0 && (
-                                <span key={unreadCount} className="badge-pop ml-1.5 inline-flex size-4 rounded-none bg-accent text-accent-foreground text-[10px] font-bold items-center justify-center align-middle">
-                                    {unreadCount > 9 ? "9+" : unreadCount}
-                                </span>
+                    <DropdownMenu>
+                        <DropdownMenuTrigger asChild>
+                            <button
+                                className={`${tabClass(moreActive)} gap-1 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring`}
+                                aria-label={unreadCount > 0 ? `More, ${unreadCount} unread messages` : "More"}
+                            >
+                                More
+                                <ChevronDown className="size-3.5" aria-hidden="true" />
+                                {userId && unreadCount > 0 && (
+                                    <span
+                                        key={unreadCount}
+                                        aria-hidden="true"
+                                        className="badge-pop absolute -right-1.5 top-3.5 size-2 rounded-none bg-accent"
+                                    />
+                                )}
+                            </button>
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent align="end" className="w-48">
+                            {MORE_TABS.map(({ label, href, icon: Icon }) => (
+                                <DropdownMenuItem key={href} asChild>
+                                    <Link href={href} className={isActive(href) ? "font-semibold" : undefined}>
+                                        <Icon className="size-4 mr-2" />
+                                        {label}
+                                    </Link>
+                                </DropdownMenuItem>
+                            ))}
+                            {userId && (
+                                <>
+                                    <DropdownMenuSeparator />
+                                    <DropdownMenuItem asChild>
+                                        <Link href="/messages" className={isActive("/messages") ? "font-semibold" : undefined}>
+                                            <MessageCircle className="size-4 mr-2" />
+                                            Messages
+                                            {unreadCount > 0 && (
+                                                <span key={unreadCount} className="badge-pop ml-auto inline-flex size-4 rounded-none bg-accent text-accent-foreground text-[10px] font-bold items-center justify-center">
+                                                    {unreadCount > 9 ? "9+" : unreadCount}
+                                                </span>
+                                            )}
+                                        </Link>
+                                    </DropdownMenuItem>
+                                </>
                             )}
-                        </Link>
-                    )}
+                        </DropdownMenuContent>
+                    </DropdownMenu>
                 </nav>
 
                 {/* Right side */}
@@ -277,13 +325,31 @@ export function Navbar({ userId, avatarUrl, fullName, isAdmin, chapterName, isCh
                                         />
                                     </div>
                                 </form>
-                                {[...NAV_TABS, ...MENU_LINKS].map(({ label, href, icon: Icon }) => (
+                                {PRIMARY_TABS.map(({ label, href, icon: Icon }) => (
                                     <Link
                                         key={href}
                                         href={href}
                                         onClick={() => setMobileOpen(false)}
                                         className={`flex items-center gap-2 px-3 py-2 rounded-none text-sm font-medium transition-colors ${
-                                            pathname === href
+                                            isActive(href)
+                                                ? "bg-foreground text-background"
+                                                : "text-muted-foreground hover:text-foreground hover:bg-secondary"
+                                        }`}
+                                    >
+                                        <Icon className="size-4" />
+                                        {label}
+                                    </Link>
+                                ))}
+                                <p className="mt-3 mb-1 px-3 text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                                    More
+                                </p>
+                                {[...MORE_TABS, ...MENU_LINKS].map(({ label, href, icon: Icon }) => (
+                                    <Link
+                                        key={href}
+                                        href={href}
+                                        onClick={() => setMobileOpen(false)}
+                                        className={`flex items-center gap-2 px-3 py-2 rounded-none text-sm font-medium transition-colors ${
+                                            isActive(href)
                                                 ? "bg-foreground text-background"
                                                 : "text-muted-foreground hover:text-foreground hover:bg-secondary"
                                         }`}
@@ -297,7 +363,7 @@ export function Navbar({ userId, avatarUrl, fullName, isAdmin, chapterName, isCh
                                         href="/messages"
                                         onClick={() => setMobileOpen(false)}
                                         className={`flex items-center gap-2 px-3 py-2 rounded-none text-sm font-medium transition-colors ${
-                                            pathname.startsWith("/messages")
+                                            isActive("/messages")
                                                 ? "bg-foreground text-background"
                                                 : "text-muted-foreground hover:text-foreground hover:bg-secondary"
                                         }`}
