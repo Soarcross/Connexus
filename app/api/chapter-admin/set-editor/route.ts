@@ -1,5 +1,6 @@
 import { createSupabaseServerClient } from "@/lib/supabase/server"
 import { createSupabaseAdminClient } from "@/lib/supabase/admin"
+import { releaseClaimsAfterRevoke } from "@/lib/application-release"
 import { NextRequest, NextResponse } from "next/server"
 import { z } from "zod"
 
@@ -42,6 +43,7 @@ export async function POST(req: NextRequest) {
     const { profileId, appType, grant } = parsed.data
 
     const admin = createSupabaseAdminClient()
+    let released = 0
 
     const { data: target } = await admin
         .from("profiles")
@@ -88,7 +90,8 @@ export async function POST(req: NextRequest) {
             console.error("chapter set-editor: failed to revoke", error.code)
             return NextResponse.json({ error: "Failed to revoke editor access." }, { status: 500 })
         }
+        released = await releaseClaimsAfterRevoke(admin, { profileId, appType, chapterId })
     }
 
-    return NextResponse.json({ success: true })
+    return NextResponse.json({ success: true, released })
 }
