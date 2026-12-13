@@ -13,7 +13,7 @@ npx tsc --noEmit # typecheck — nothing else runs it
 
 There is no test framework in this project.
 
-`npm run lint` is red on a clean checkout — roughly 49 errors / 11 warnings, most of them `@typescript-eslint/no-explicit-any` from the `as any` casts described in Conventions. Treat that as an approximate baseline, not an exact target.
+`npm run lint` is red on a clean checkout — roughly 44 errors / 22 warnings as of 2026-12, most of them `@typescript-eslint/no-explicit-any` from the `as any` casts described in Conventions. Treat that as an approximate baseline, not an exact target.
 
 **Regenerating database types** after any schema change:
 
@@ -205,3 +205,31 @@ Things worth knowing before optimising this app again:
   static chrome (headings) and skeletons only the data-dependent regions, so the
   heading does not move when real content arrives. Keep that contract when adding
   a route: a loading state that re-lays-out on swap is worse than none.
+
+## Lessons from the Applications revamp (2026-12)
+
+**What worked**
+
+- **Writers on Sonnet, reviewers on Haiku, one worktree per feature.** DB, API, UI and nav each got a worktree and an explicit list of files they owned, and nothing conflicted. Every fix wave then got a *scoped* Haiku re-review of just that diff, written to a file and passed by path. These reviews found real bugs each round: missing URL-scheme CHECKs, a guard trigger bypass, `window.open` after an `await` (popup-blocked), a dialog that stranded the member, a release that failed silently.
+- **Rendered mockups for the layout decision.** Three real HTML layouts (timeline / board / table) got a fast "use A and C"; prose descriptions would not have.
+- **An additive migration can go in before the deploy.** 009/010 only add tables and functions, so applying them first broke nothing. The acceptance test was the attack probes failing in self-rolling-back `DO` blocks, not the DDL succeeding.
+- **Status changes through RPCs, guarded by a transaction-local GUC.** A `BEFORE UPDATE` trigger rejects status/editor changes unless `connexus.app_rpc` is set, and only the SECURITY DEFINER RPCs set it. Check `auth.role() = 'service_role'` for the server bypass. **Not** `auth.uid() is null`: that let any unauthenticated path through.
+- **Ship optional integrations "off".** `isDriveConfigured()` hides "Create a doc for me" until all three `GOOGLE_*` env vars exist, so Applications worked before Google was set up. **The flip side:** if that option is missing in production, check that all three vars are in Vercel (Production) and that a deploy happened after they were added, before you debug code.
+- **Confirming a deploy is live.** If the build adds a route, probe it (404 = old build, 401/405 = new). If it doesn't, read the GitHub deployment status for the merge sha: `gh api "repos/Soarcross/Connexus/deployments?sha=<sha>&environment=Production"` → `statuses_url` → `state`.
+- **Demo data under a dedicated account.** A `demo-student@example.com` user with `[DEMO]`-prefixed rows made cleanup one `delete from auth.users`. Announce the rows when you create them and when you delete them.
+
+**What didn't, and the fixes**
+
+- **Agent-created worktrees branch from `origin/main`, not your local HEAD.** Check the base before building on top of one.
+- **Worktree cleanup on OneDrive.** Worktrees here get a `node_modules` *junction* to the main checkout. `git worktree remove --force` fails with "Permission denied", and a recursive delete can follow the junction into the real `node_modules`. Unlink first (PowerShell: `(Get-Item <wt>\node_modules -Force).Delete()` when `LinkType -eq 'Junction'`), then `Remove-Item -Recurse -Force` the folder and `.git\worktrees\<name>`, then `git worktree prune`.
+- **Browser-pane QA.** Clicking by screenshot coordinates missed, because the screenshot frame differs from the viewport. Use `find`/`read_page` refs. The user clicking in the same pane mid-test also derailed a form run.
+- **Google Cloud setup through Claude in Chrome.**
+  - The target Google account must already be signed in to *the Chrome profile the extension runs in*. Signing in elsewhere doesn't help, and Claude won't type passwords.
+  - Agreements (the "API Services User Data Policy" box) need the user's explicit OK.
+  - Publishing needs a homepage **and a privacy policy URL**, which is why `/privacy` exists.
+  - **Publish before minting the refresh token.** A Testing-mode app's refresh tokens expire after 7 days.
+  - Google shows a new client secret once, and the agent's accessibility tree exposed it. Have the user add a fresh secret themselves and delete the first.
+- **Commands for the user.** Their main checkout was on a stale branch, so `scripts/google-drive-auth.mjs` "didn't exist". Run `git switch main; git pull` before handing over a script. A `<new secret>` placeholder got run literally; write `PASTE-YOUR-SECRET-HERE` and say to replace it.
+- **Deleting a user.** Live FKs: `auth.users` delete cascades to `profiles`, `community_posts` (and `extension_requests`), `conversations` + `messages`, `application_requests`, `application_editors`, while `application_requests.editor_id` goes null. **`opportunities.created_by` is `NO ACTION`**, so deleting a user who posted an opportunity errors until those rows are reassigned or deleted.
+- **The policy text has to match the FKs.** The first `/privacy` draft said posts and messages survive account deletion; the live constraints say they cascade. Query `pg_constraint` before writing anything a user will rely on.
+- **Auto-advancing carousels.** Advance only on a real pick (click, or Space/Enter), never on arrow-key focus moves. Never auto-advance a slide that still needs typed input, or the last slide.

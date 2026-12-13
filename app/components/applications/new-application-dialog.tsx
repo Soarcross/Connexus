@@ -123,45 +123,14 @@ function Flow({
         return () => cancelAnimationFrame(id)
     }, [phase])
 
-    // Auto-advance on single-choice slides. The timer always runs the latest
-    // next(), so it validates exactly like the Next button does.
-    const reduced = useReducedMotion()
-    const nextRef = React.useRef<() => void>(() => {})
-    const advanceTimer = React.useRef<number | null>(null)
+    // Arrow/Home/End only move focus inside a radio group; browsers fire a
+    // click for them, which must not advance.
     const navKeyDown = React.useRef(false)
 
-    const cancelAdvance = React.useCallback(() => {
-        if (advanceTimer.current !== null) {
-            window.clearTimeout(advanceTimer.current)
-            advanceTimer.current = null
-        }
-    }, [])
-
-    const formRef = React.useRef(form)
-    formRef.current = form
-
-    const onPick = (key: "appType" | "docSource", value: string) => {
-        // Arrow/Home/End only move focus inside a radio group; browsers fire a
-        // click for them, which must not advance.
-        if (navKeyDown.current) return
-        if (advanceTimer.current !== null) return // already queued
-        advanceTimer.current = window.setTimeout(
-            () => {
-                advanceTimer.current = null
-                // The selection may have changed since the click.
-                if (formRef.current[key] !== value) return
-                nextRef.current()
-            },
-            reduced ? 0 : 250
-        )
-    }
-
-    // A pending advance never survives a slide change or unmount (dialog close).
-    React.useEffect(() => cancelAdvance, [step, cancelAdvance])
-
-    const next = () => {
-        cancelAdvance()
-        const problem = validateSlide(step, form, now, APP_TYPE_VALUES)
+    // Validates exactly like the Next button. Takes the form explicitly so a tile
+    // click can advance before React has applied its own selection to state.
+    const advance = (f: FormState) => {
+        const problem = validateSlide(step, f, now, APP_TYPE_VALUES)
         if (problem) {
             setError(problem)
             return
@@ -174,10 +143,16 @@ function Flow({
         }
     }
 
-    nextRef.current = next
+    const next = () => advance(form)
+
+    // A tile click jumps straight to the next slide. A click that belongs to a
+    // slide that is no longer current (a fast double click) is ignored.
+    const onPick = (slide: number, key: "appType" | "docSource", value: string) => {
+        if (navKeyDown.current || slide !== step) return
+        advance({ ...form, [key]: value })
+    }
 
     const back = () => {
-        cancelAdvance()
         setError(null)
         setStep((s) => Math.max(0, s - 1))
     }
@@ -348,7 +323,7 @@ function Flow({
                         ref={slideRef}
                         className="min-h-48 motion-safe:animate-in motion-safe:fade-in-0 motion-safe:slide-in-from-right-2 motion-safe:duration-200"
                     >
-                        <Slide step={step} form={form} set={set} error={error} now={now} driveEnabled={driveEnabled} onPick={onPick} onSkipPick={cancelAdvance} />
+                        <Slide step={step} form={form} set={set} error={error} now={now} driveEnabled={driveEnabled} onPick={onPick} />
                     </div>
                     <div className="flex items-center justify-between gap-2">
                         <Button type="button" variant="ghost" onClick={back} disabled={step === 0}>
@@ -410,10 +385,8 @@ type SlideProps = {
     error: string | null
     now: Date
     driveEnabled: boolean
-    /** Called when the user actively picks a single-choice tile; the dialog auto-advances. */
-    onPick: (key: "appType" | "docSource", value: string) => void
-    /** A pick that must not advance: cancels any pending advance. */
-    onSkipPick: () => void
+    /** Called when the user actively picks a single-choice tile; the dialog advances at once. */
+    onPick: (slide: number, key: "appType" | "docSource", value: string) => void
 }
 
 function FieldError({ id, message }: { id: string; message: string | null }) {
@@ -464,7 +437,7 @@ function Tile({
     )
 }
 
-function Slide({ step, form, set, error, now, driveEnabled, onPick, onSkipPick }: SlideProps) {
+function Slide({ step, form, set, error, now, driveEnabled, onPick }: SlideProps) {
     const errId = `slide-error-${step}`
     const invalid = error ? { "aria-invalid": true, "aria-describedby": errId } : {}
 
@@ -482,7 +455,7 @@ function Slide({ step, form, set, error, now, driveEnabled, onPick, onSkipPick }
                                 title={t.label}
                                 checked={form.appType === t.value}
                                 onChange={() => set("appType", t.value)}
-                                onPick={() => onPick("appType", t.value)}
+                                onPick={() => onPick(0, "appType", t.value)}
                             >
                                 {t.hint}
                             </Tile>
@@ -594,7 +567,7 @@ function Slide({ step, form, set, error, now, driveEnabled, onPick, onSkipPick }
                                 title="Create a Google Doc for me"
                                 checked={form.docSource === "created"}
                                 onChange={() => set("docSource", "created")}
-                                onPick={() => onPick("docSource", "created")}
+                                onPick={() => onPick(4, "docSource", "created")}
                             >
                                 We create it and share it to your email. You paste your prompts and responses in.
                             </Tile>
@@ -605,7 +578,6 @@ function Slide({ step, form, set, error, now, driveEnabled, onPick, onSkipPick }
                             title="I'll use my own doc"
                             checked={form.docSource === "own"}
                             onChange={() => set("docSource", "own")}
-                            onPick={onSkipPick}
                         >
                             You create the doc and send us the link.
                         </Tile>
