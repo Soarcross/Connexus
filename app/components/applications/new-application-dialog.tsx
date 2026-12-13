@@ -137,7 +137,10 @@ function Flow({
         }
     }, [])
 
-    const onPick = () => {
+    const formRef = React.useRef(form)
+    formRef.current = form
+
+    const onPick = (key: "appType" | "docSource", value: string) => {
         // Arrow/Home/End only move focus inside a radio group; browsers fire a
         // click for them, which must not advance.
         if (navKeyDown.current) return
@@ -145,6 +148,8 @@ function Flow({
         advanceTimer.current = window.setTimeout(
             () => {
                 advanceTimer.current = null
+                // The selection may have changed since the click.
+                if (formRef.current[key] !== value) return
                 nextRef.current()
             },
             reduced ? 0 : 250
@@ -343,7 +348,7 @@ function Flow({
                         ref={slideRef}
                         className="min-h-48 motion-safe:animate-in motion-safe:fade-in-0 motion-safe:slide-in-from-right-2 motion-safe:duration-200"
                     >
-                        <Slide step={step} form={form} set={set} error={error} now={now} driveEnabled={driveEnabled} onPick={onPick} />
+                        <Slide step={step} form={form} set={set} error={error} now={now} driveEnabled={driveEnabled} onPick={onPick} onSkipPick={cancelAdvance} />
                     </div>
                     <div className="flex items-center justify-between gap-2">
                         <Button type="button" variant="ghost" onClick={back} disabled={step === 0}>
@@ -406,7 +411,9 @@ type SlideProps = {
     now: Date
     driveEnabled: boolean
     /** Called when the user actively picks a single-choice tile; the dialog auto-advances. */
-    onPick: () => void
+    onPick: (key: "appType" | "docSource", value: string) => void
+    /** A pick that must not advance: cancels any pending advance. */
+    onSkipPick: () => void
 }
 
 function FieldError({ id, message }: { id: string; message: string | null }) {
@@ -457,7 +464,7 @@ function Tile({
     )
 }
 
-function Slide({ step, form, set, error, now, driveEnabled, onPick }: SlideProps) {
+function Slide({ step, form, set, error, now, driveEnabled, onPick, onSkipPick }: SlideProps) {
     const errId = `slide-error-${step}`
     const invalid = error ? { "aria-invalid": true, "aria-describedby": errId } : {}
 
@@ -475,7 +482,7 @@ function Slide({ step, form, set, error, now, driveEnabled, onPick }: SlideProps
                                 title={t.label}
                                 checked={form.appType === t.value}
                                 onChange={() => set("appType", t.value)}
-                                onPick={onPick}
+                                onPick={() => onPick("appType", t.value)}
                             >
                                 {t.hint}
                             </Tile>
@@ -587,7 +594,7 @@ function Slide({ step, form, set, error, now, driveEnabled, onPick }: SlideProps
                                 title="Create a Google Doc for me"
                                 checked={form.docSource === "created"}
                                 onChange={() => set("docSource", "created")}
-                                onPick={onPick}
+                                onPick={() => onPick("docSource", "created")}
                             >
                                 We create it and share it to your email. You paste your prompts and responses in.
                             </Tile>
@@ -598,6 +605,7 @@ function Slide({ step, form, set, error, now, driveEnabled, onPick }: SlideProps
                             title="I'll use my own doc"
                             checked={form.docSource === "own"}
                             onChange={() => set("docSource", "own")}
+                            onPick={onSkipPick}
                         >
                             You create the doc and send us the link.
                         </Tile>
