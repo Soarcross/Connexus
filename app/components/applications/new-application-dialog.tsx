@@ -123,7 +123,44 @@ function Flow({
         return () => cancelAnimationFrame(id)
     }, [phase])
 
+    // Auto-advance on single-choice slides. The timer always runs the latest
+    // next(), so it validates exactly like the Next button does.
+    const reduced = useReducedMotion()
+    const nextRef = React.useRef<() => void>(() => {})
+    const advanceTimer = React.useRef<number | null>(null)
+    const navKeyDown = React.useRef(false)
+
+    const cancelAdvance = React.useCallback(() => {
+        if (advanceTimer.current !== null) {
+            window.clearTimeout(advanceTimer.current)
+            advanceTimer.current = null
+        }
+    }, [])
+
+    const formRef = React.useRef(form)
+    formRef.current = form
+
+    const onPick = (key: "appType" | "docSource", value: string) => {
+        // Arrow/Home/End only move focus inside a radio group; browsers fire a
+        // click for them, which must not advance.
+        if (navKeyDown.current) return
+        if (advanceTimer.current !== null) return // already queued
+        advanceTimer.current = window.setTimeout(
+            () => {
+                advanceTimer.current = null
+                // The selection may have changed since the click.
+                if (formRef.current[key] !== value) return
+                nextRef.current()
+            },
+            reduced ? 0 : 250
+        )
+    }
+
+    // A pending advance never survives a slide change or unmount (dialog close).
+    React.useEffect(() => cancelAdvance, [step, cancelAdvance])
+
     const next = () => {
+        cancelAdvance()
         const problem = validateSlide(step, form, now, APP_TYPE_VALUES)
         if (problem) {
             setError(problem)
@@ -137,7 +174,10 @@ function Flow({
         }
     }
 
+    nextRef.current = next
+
     const back = () => {
+        cancelAdvance()
         setError(null)
         setStep((s) => Math.max(0, s - 1))
     }
@@ -233,6 +273,7 @@ function Flow({
     }
 
     const onFormKeyDown = (e: React.KeyboardEvent) => {
+        navKeyDown.current = /^(Arrow(Up|Down|Left|Right)|Home|End)$/.test(e.key)
         if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && step === SLIDE_COUNT - 1) {
             e.preventDefault()
             next()
@@ -293,6 +334,12 @@ function Flow({
                         next()
                     }}
                     onKeyDown={onFormKeyDown}
+                    onKeyUp={() => {
+                        navKeyDown.current = false
+                    }}
+                    onPointerDown={() => {
+                        navKeyDown.current = false
+                    }}
                     className="flex flex-col gap-6"
                     noValidate
                 >
@@ -301,7 +348,7 @@ function Flow({
                         ref={slideRef}
                         className="min-h-48 motion-safe:animate-in motion-safe:fade-in-0 motion-safe:slide-in-from-right-2 motion-safe:duration-200"
                     >
-                        <Slide step={step} form={form} set={set} error={error} now={now} driveEnabled={driveEnabled} />
+                        <Slide step={step} form={form} set={set} error={error} now={now} driveEnabled={driveEnabled} onPick={onPick} onSkipPick={cancelAdvance} />
                     </div>
                     <div className="flex items-center justify-between gap-2">
                         <Button type="button" variant="ghost" onClick={back} disabled={step === 0}>
@@ -363,6 +410,10 @@ type SlideProps = {
     error: string | null
     now: Date
     driveEnabled: boolean
+    /** Called when the user actively picks a single-choice tile; the dialog auto-advances. */
+    onPick: (key: "appType" | "docSource", value: string) => void
+    /** A pick that must not advance: cancels any pending advance. */
+    onSkipPick: () => void
 }
 
 function FieldError({ id, message }: { id: string; message: string | null }) {
@@ -379,6 +430,7 @@ function Tile({
     value,
     checked,
     onChange,
+    onPick,
     title,
     children,
 }: {
@@ -386,6 +438,7 @@ function Tile({
     value: string
     checked: boolean
     onChange: () => void
+    onPick?: () => void
     title: string
     children?: React.ReactNode
 }) {
@@ -397,6 +450,7 @@ function Tile({
                 value={value}
                 checked={checked}
                 onChange={onChange}
+                onClick={onPick}
                 className="peer sr-only"
             />
             <span className="block h-full border border-border p-3 transition-colors hover:bg-muted peer-checked:border-2 peer-checked:bg-muted peer-focus-visible:ring-3 peer-focus-visible:ring-ring/50">
@@ -410,7 +464,7 @@ function Tile({
     )
 }
 
-function Slide({ step, form, set, error, now, driveEnabled }: SlideProps) {
+function Slide({ step, form, set, error, now, driveEnabled, onPick, onSkipPick }: SlideProps) {
     const errId = `slide-error-${step}`
     const invalid = error ? { "aria-invalid": true, "aria-describedby": errId } : {}
 
@@ -428,6 +482,7 @@ function Slide({ step, form, set, error, now, driveEnabled }: SlideProps) {
                                 title={t.label}
                                 checked={form.appType === t.value}
                                 onChange={() => set("appType", t.value)}
+                                onPick={() => onPick("appType", t.value)}
                             >
                                 {t.hint}
                             </Tile>
@@ -539,6 +594,7 @@ function Slide({ step, form, set, error, now, driveEnabled }: SlideProps) {
                                 title="Create a Google Doc for me"
                                 checked={form.docSource === "created"}
                                 onChange={() => set("docSource", "created")}
+                                onPick={() => onPick("docSource", "created")}
                             >
                                 We create it and share it to your email. You paste your prompts and responses in.
                             </Tile>
@@ -549,6 +605,7 @@ function Slide({ step, form, set, error, now, driveEnabled }: SlideProps) {
                             title="I'll use my own doc"
                             checked={form.docSource === "own"}
                             onChange={() => set("docSource", "own")}
+                            onPick={onSkipPick}
                         >
                             You create the doc and send us the link.
                         </Tile>
