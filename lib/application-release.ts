@@ -37,7 +37,7 @@ export type EditorDocTarget = { fileId: string; contactEmail: string | null }
 export async function collectEditorDocs(
     admin: SupabaseClient<Database>,
     opts: { profileId: string; appType: string; chapterId: string | null }
-): Promise<EditorDocTarget[]> {
+): Promise<{ docs: EditorDocTarget[]; error: boolean }> {
     let q = admin
         .from("application_requests")
         .select("google_file_id, contact_email")
@@ -50,11 +50,12 @@ export async function collectEditorDocs(
     const { data, error } = await q
     if (error) {
         console.error("revoke drive: could not collect docs", error.code)
-        return []
+        return { docs: [], error: true }
     }
-    return (data ?? [])
+    const docs = (data ?? [])
         .filter((r) => typeof r.google_file_id === "string" && r.google_file_id)
         .map((r) => ({ fileId: r.google_file_id as string, contactEmail: r.contact_email ?? null }))
+    return { docs, error: false }
 }
 
 /**
@@ -65,9 +66,10 @@ export async function collectEditorDocs(
  */
 export async function revokeEditorDriveAccess(
     admin: SupabaseClient<Database>,
-    opts: { profileId: string; docs: EditorDocTarget[] }
-): Promise<{ driveRevoked: number; driveFailed: number }> {
-    const none = { driveRevoked: 0, driveFailed: 0 }
+    opts: { profileId: string; docs: EditorDocTarget[]; lookupFailed?: boolean }
+): Promise<{ driveRevoked: number; driveFailed: number; driveLookupFailed: boolean }> {
+    const none = { driveRevoked: 0, driveFailed: 0, driveLookupFailed: false }
+    if (opts.lookupFailed) return { ...none, driveLookupFailed: true }
     if (opts.docs.length === 0 || !isDriveConfigured()) return none
 
     let email: string | null | undefined
@@ -77,7 +79,7 @@ export async function revokeEditorDriveAccess(
     } catch {
         email = null
     }
-    if (!email) return none
+    if (!email) return { ...none, driveLookupFailed: true }
     const editorEmail = email.trim().toLowerCase()
 
     const targets = opts.docs.filter((d) => (d.contactEmail ?? "").trim().toLowerCase() !== editorEmail)
@@ -93,5 +95,5 @@ export async function revokeEditorDriveAccess(
             driveRevoked++
         }
     })
-    return { driveRevoked, driveFailed }
+    return { driveRevoked, driveFailed, driveLookupFailed: false }
 }

@@ -40,6 +40,7 @@ export async function POST(req: NextRequest) {
     let released = 0
     let driveRevoked = 0
     let driveFailed = 0
+    let driveLookupFailed = false
 
     const { data: target } = await admin.from("profiles").select("id").eq("id", profileId).maybeSingle()
     if (!target) return NextResponse.json({ error: "That user no longer exists." }, { status: 404 })
@@ -83,18 +84,22 @@ export async function POST(req: NextRequest) {
             return NextResponse.json({ error: "Failed to revoke editor access." }, { status: 500 })
         }
         // Collect doc ids first: the release clears editor_id.
-        const docs = await collectEditorDocs(admin, { profileId, appType, chapterId })
+        const { docs, error: docsError } = await collectEditorDocs(admin, { profileId, appType, chapterId })
         const result = await releaseClaimsAfterRevoke(admin, { profileId, appType, chapterId })
         if (result.error) {
             console.error("set-editor: editor revoked but release failed", result.error)
             return NextResponse.json(
-                { error: "Editor removed, but their claimed applications could not be released. Try revoking again." },
+                { error: "Editor removed, but their claimed applications could not be released and their doc access was not removed. Revoking again retries both." },
                 { status: 500 }
             )
         }
         released = result.released
-        ;({ driveRevoked, driveFailed } = await revokeEditorDriveAccess(admin, { profileId, docs }))
+        ;({ driveRevoked, driveFailed, driveLookupFailed } = await revokeEditorDriveAccess(admin, {
+            profileId,
+            docs,
+            lookupFailed: docsError,
+        }))
     }
 
-    return NextResponse.json({ success: true, released, driveRevoked, driveFailed })
+    return NextResponse.json({ success: true, released, driveRevoked, driveFailed, driveLookupFailed })
 }
