@@ -138,10 +138,11 @@ export default function PrivacyPage() {
                     Admins can also remove users from the platform.
                 </p>
                 <p>
-                    Removing a user deletes their authentication account and their profile. Their application review
-                    requests and any editor appointments are deleted with it. If the removed user was an editor on
-                    someone else&apos;s request, that request is left without an assigned editor. If you also want specific
-                    posts or messages removed, say so in your request.
+                    Removing a user deletes their authentication account and their profile, along with their community
+                    posts, every conversation they were part of and the messages in it, their application review
+                    requests, and any editor appointments. If the removed user was an editor on someone else&apos;s
+                    request, that request is left without an assigned editor. Opportunities a user posted are not
+                    deleted automatically, so ask if you want those removed too.
                 </p>
             </Section>
 
