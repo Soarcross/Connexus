@@ -107,8 +107,16 @@ export function ApplicationEditorsPanel({ endpoint, people, chapters, chapterId 
             })
             const json = await res.json()
             if (!res.ok) throw new Error(json.error ?? "Failed to update editor access.")
-            if (!grant && typeof json.released === "number" && json.released > 0) {
-                setNotice(`Released ${json.released} claimed request${json.released === 1 ? "" : "s"} back to the queue.`)
+            if (!grant) {
+                const released = typeof json.released === "number" ? json.released : 0
+                const revoked = typeof json.driveRevoked === "number" ? json.driveRevoked : 0
+                const failed = typeof json.driveFailed === "number" ? json.driveFailed : 0
+                const docs = (n: number) => `${n} doc${n === 1 ? "" : "s"}`
+                const parts: string[] = []
+                if (released > 0) parts.push(`Released ${released} claimed request${released === 1 ? "" : "s"} back to the queue.`)
+                if (revoked > 0) parts.push(`Removed their access to ${docs(revoked)}.`)
+                if (failed > 0) parts.push(`Couldn't remove access to ${docs(failed)}; remove them by hand in hsconnexus@gmail.com's Drive.`)
+                if (parts.length > 0) setNotice(parts.join(" "))
             }
             await load()
         } catch (err) {
