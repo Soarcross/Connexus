@@ -30,7 +30,9 @@ export async function POST(req: NextRequest) {
 
     const { data: row } = await supabase
         .from("application_requests")
-        .select("id, member_id, title, contact_email, doc_source, doc_url, google_file_id, status")
+        .select(
+            "id, member_id, title, contact_email, doc_source, doc_url, google_file_id, status, intake, app_type, deadline, application_url, notes"
+        )
         .eq("id", requestId)
         .maybeSingle()
     if (!row || row.member_id !== user.id) {
@@ -79,7 +81,14 @@ export async function POST(req: NextRequest) {
 
     let doc: { fileId: string; url: string }
     try {
-        doc = await createApplicationDoc(row.title)
+        doc = await createApplicationDoc({
+            title: row.title,
+            intake: row.intake,
+            appType: row.app_type,
+            deadline: row.deadline,
+            applicationUrl: row.application_url,
+            notes: row.notes,
+        })
     } catch (err) {
         console.error("create-doc: Drive create failed", err instanceof Error ? err.message : "unknown")
         return NextResponse.json({ error: "Could not create the document. Please try again." }, { status: 502 })

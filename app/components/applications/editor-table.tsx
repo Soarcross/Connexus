@@ -23,6 +23,7 @@ import {
     type AppRow,
 } from "./application-logic"
 import { ExternalLinkIcon, StatusChip, TypeChip } from "./parts"
+import { parseIntake, summarizeIntake } from "./intake"
 
 type Props = {
     mode: "queue" | "claimed"
@@ -182,6 +183,9 @@ function EditorRow({
     }
     const docHref = safeHref(row.doc_url)
     const memberName = shortName(row.member?.full_name ?? null).replace("An editor", "A member")
+    const intakeLine = summarizeIntake(parseIntake(row.intake) ?? { v: 1, pieces: [], counts: {}, wordLimit: null, stage: null, focus: [], prompts: [] }).join(" · ")
+    const notes = row.notes?.trim() ?? ""
+    const notesShort = notes.length > 160 ? `${notes.slice(0, 160).trimEnd()}…` : notes
 
     return (
         <tr className="border-b border-muted align-middle">
@@ -202,6 +206,12 @@ function EditorRow({
                     )}
                     <ExternalLinkIcon href={row.application_url} label={`Open the ${row.title} application page`} />
                 </span>
+                {intakeLine && <p className="mt-1 break-words text-xs text-muted-foreground">{intakeLine}</p>}
+                {notesShort && (
+                    <p className="mt-0.5 break-words text-xs text-muted-foreground" title={notes}>
+                        Notes: {notesShort}
+                    </p>
+                )}
                 <span className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-muted-foreground md:hidden">
                     <TypeChip type={row.app_type} /> <span className="sm:hidden"><StatusChip status={row.status} /></span> {memberName}
                 </span>
