@@ -111,8 +111,26 @@ function fallbackSections(): string[] {
     ]
 }
 
+// Drive's HTML import keeps inline font styles, and both families are in
+// Google Docs' font list, so the doc opens in them instead of Arial.
+const DOC_STYLES: Record<string, string> = {
+    h1: "font-family:'Playfair Display',serif;font-size:26pt;font-weight:700;color:#1A1712;",
+    h2: "font-family:'Playfair Display',serif;font-size:16pt;font-weight:700;color:#1A1712;",
+    p: "font-family:Lora,serif;font-size:11.5pt;line-height:1.5;color:#1A1712;",
+    li: "font-family:Lora,serif;font-size:11.5pt;line-height:1.5;color:#1A1712;",
+}
+
+/** Adds the doc fonts to our own bare tags. User text is escaped, so it holds no tags. */
+function applyDocFonts(html: string): string {
+    return html.replace(/<(h1|h2|p|li)>/g, (_m, tag: string) => `<${tag} style="${DOC_STYLES[tag]}">`)
+}
+
 /** Starter body: title, a summary for the editor, then one section per piece. */
 export function buildStarterHtml(input: string | StarterDocInput): string {
+    return applyDocFonts(buildStarterBody(input))
+}
+
+function buildStarterBody(input: string | StarterDocInput): string {
     const inp: StarterDocInput = typeof input === "string" ? { title: input } : input
     const t = escapeHtml(inp.title)
     const intake = parseIntake(inp.intake)
