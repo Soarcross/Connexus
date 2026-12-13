@@ -56,6 +56,7 @@ export default function MarketingLayout({
                     <div className="flex items-center gap-4">
                         <Link href="/apply" className="hover:text-foreground transition-colors">Start a chapter</Link>
                         <Link href="/login" className="hover:text-foreground transition-colors">Log in</Link>
+                        <Link href="/privacy" className="hover:text-foreground transition-colors">Privacy</Link>
                     </div>
                 </div>
             </footer>
