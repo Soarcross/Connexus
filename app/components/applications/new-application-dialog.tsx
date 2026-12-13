@@ -1,7 +1,7 @@
 "use client"
 
 import * as React from "react"
-import { Check, Copy, FileText, ArrowLeft, ArrowRight } from "lucide-react"
+import { Check, Copy, FileText, ArrowLeft, ArrowRight, Minus, Plus } from "lucide-react"
 import { Button } from "@/app/components/ui/button"
 import { Input } from "@/app/components/ui/input"
 import { Textarea } from "@/app/components/ui/textarea"
@@ -18,7 +18,7 @@ import { useReducedMotion } from "./parts"
 import { APP_TYPES, APP_TYPE_VALUES } from "@/lib/application-types"
 import {
     EMPTY_FORM,
-    SLIDE_COUNT,
+    activeSlides,
     isGoogleDocUrl,
     localISODate,
     normalizeUrl,
@@ -26,10 +26,27 @@ import {
     validateSlide,
     type AppRow,
     type FormState,
+    type SlideId,
 } from "./application-logic"
+import {
+    COUNTABLE,
+    FOCUSES,
+    MAX_COUNT,
+    MAX_PROMPT_CHARS,
+    PIECES,
+    STAGES,
+    applyTypeDefaults,
+    buildIntake,
+    displayedProgress,
+    essaySlots,
+    togglePiece,
+    type CountablePiece,
+    type IntakeFocus,
+    type IntakePiece,
+} from "./intake"
 
 const ROW_COLUMNS =
-    "id, member_id, app_type, title, application_url, deadline, contact_email, notes, doc_source, doc_url, status, editor_id, created_at"
+    "id, member_id, app_type, title, application_url, deadline, contact_email, notes, doc_source, doc_url, status, editor_id, created_at, intake"
 
 type Props = {
     open: boolean
@@ -72,7 +89,7 @@ function Flow({
     close,
     onBusy,
 }: Omit<Props, "open" | "onOpenChange"> & { close: () => void; onBusy: (busy: boolean) => void }) {
-    const [step, setStep] = React.useState(0) // 0..5 questions, 6 = result
+    const [step, setStep] = React.useState<SlideId | "result">("type")
     const [form, setForm] = React.useState<FormState>({
         ...EMPTY_FORM,
         email: defaultEmail,
@@ -91,6 +108,10 @@ function Flow({
 
     const set = <K extends keyof FormState>(k: K, v: FormState[K]) => {
         setForm((f) => ({ ...f, [k]: v }))
+        setError(null)
+    }
+    const update = (fn: (f: FormState) => FormState) => {
+        setForm(fn)
         setError(null)
     }
 
@@ -129,17 +150,24 @@ function Flow({
 
     // Validates exactly like the Next button. Takes the form explicitly so a tile
     // click can advance before React has applied its own selection to state.
+    const active = activeSlides(form)
+    const lastSlide = active[active.length - 1]
+
     const advance = (f: FormState) => {
+        if (step === "result") return
+        const slides = activeSlides(f)
         const problem = validateSlide(step, f, now, APP_TYPE_VALUES)
         if (problem) {
             setError(problem)
             return
         }
-        if (step < SLIDE_COUNT - 1) {
-            setStep(step + 1)
+        const at = slides.indexOf(step)
+        if (at < 0) return
+        if (at < slides.length - 1) {
+            setStep(slides[at + 1])
             setError(null)
         } else {
-            void submit()
+            void submit(f)
         }
     }
 
@@ -147,28 +175,32 @@ function Flow({
 
     // A tile click jumps straight to the next slide. A click that belongs to a
     // slide that is no longer current (a fast double click) is ignored.
-    const onPick = (slide: number, key: "appType" | "docSource", value: string) => {
+    const onPick = (slide: SlideId, key: "appType" | "docSource" | "stage", value: string) => {
         if (navKeyDown.current || slide !== step) return
-        advance({ ...form, [key]: value })
+        if (key === "appType") advance(applyTypeDefaults({ ...form, appType: value }, value))
+        else advance({ ...form, [key]: value })
     }
 
     const back = () => {
         setError(null)
-        setStep((s) => Math.max(0, s - 1))
+        if (step === "result") return
+        const at = active.indexOf(step)
+        if (at > 0) setStep(active[at - 1])
     }
 
-    async function submit() {
-        // Re-check every slide; a back-and-forth edit could have left one invalid.
-        for (let i = 0; i < SLIDE_COUNT; i++) {
-            const problem = validateSlide(i, form, now, APP_TYPE_VALUES)
+    async function submit(f: FormState = form) {
+        // Re-check every active slide; a back-and-forth edit could have left one invalid.
+        for (const id of activeSlides(f)) {
+            const problem = validateSlide(id, f, now, APP_TYPE_VALUES)
             if (problem) {
-                setStep(i)
+                setStep(id)
                 setError(problem)
                 return
             }
         }
+        const form = f
         setPhase("saving")
-        setStep(SLIDE_COUNT)
+        setStep("result")
         const supabase = getSupaBrowserClient()
         const own = form.docSource === "own"
         // member_id is deliberately not sent: the BEFORE INSERT trigger pins it
@@ -182,6 +214,7 @@ function Flow({
             notes: form.notes.trim() || null,
             doc_source: own ? "own" : "created",
             doc_url: own ? normalizeUrl(form.ownDocUrl) : null,
+            intake: buildIntake(form),
         }
         const { data, error: insertError } = await supabase
             .from("application_requests")
@@ -190,7 +223,7 @@ function Flow({
             .single()
 
         if (insertError || !data) {
-            setStep(SLIDE_COUNT - 1)
+            setStep(lastSlide)
             setPhase("idle")
             setError("We could not save your application. Check your connection and try again.")
             return
@@ -249,21 +282,36 @@ function Flow({
 
     const onFormKeyDown = (e: React.KeyboardEvent) => {
         navKeyDown.current = /^(Arrow(Up|Down|Left|Right)|Home|End)$/.test(e.key)
-        if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && step === SLIDE_COUNT - 1) {
+        if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && step === lastSlide) {
             e.preventDefault()
             next()
         }
     }
 
-    const questionStep = step < SLIDE_COUNT
-    const titles = [
-        "What kind of application?",
-        "What is it called?",
-        "When is it due?",
-        "Where should we email you?",
-        "How do you want to share your work?",
-        "Anything else for your editor?",
-    ]
+    const questionStep = step !== "result"
+    const titles: Record<SlideId, string> = {
+        type: "What kind of application?",
+        pieces: "What's included?",
+        stage: "Where are you starting from?",
+        focus: "What should your editor focus on?",
+        title: "What is it called?",
+        due: "When is it due?",
+        counts: "How many?",
+        email: "Where should we email you?",
+        share: "How do you want to share your work?",
+        prompts: "Paste your prompts",
+        notes: "Anything else for your editor?",
+    }
+
+    // Progress never moves backward: skipping or adding a slide, or pressing Back,
+    // keeps the bar at its high-water mark.
+    const position = step === "result" ? 0 : Math.max(0, active.indexOf(step))
+    const computedPct = Math.round(displayedProgress(position, active.length) * 100)
+    const [highWater, setHighWater] = React.useState(0)
+    if (computedPct > highWater) setHighWater(computedPct)
+    const pct = Math.max(highWater, computedPct)
+    // The label follows where the member actually is, so Back to slide 1 never says "Almost done".
+    const milestone = computedPct >= 85 ? "Almost done" : computedPct >= 50 ? "Halfway there" : position > 0 ? "Off to a good start" : ""
 
     return (
         <>
@@ -271,28 +319,27 @@ function Flow({
                 {questionStep ? (
                     <>
                         <div className="flex items-center gap-3 pr-10">
-                            <p className="font-mono text-xs text-muted-foreground" aria-live="polite">
-                                {step + 1} of {SLIDE_COUNT}
-                            </p>
                             <div
-                                className="flex h-1.5 flex-1 gap-0.5"
+                                className="h-2 flex-1 border border-border"
                                 role="progressbar"
-                                aria-valuemin={1}
-                                aria-valuemax={SLIDE_COUNT}
-                                aria-valuenow={step + 1}
+                                aria-valuemin={0}
+                                aria-valuemax={100}
+                                aria-valuenow={pct}
+                                aria-valuetext={`${pct}% complete`}
                                 aria-label="Progress"
                             >
-                                {Array.from({ length: SLIDE_COUNT }).map((_, i) => (
-                                    <span
-                                        key={i}
-                                        className={`flex-1 border border-border motion-safe:transition-colors duration-200 ${
-                                            i <= step ? "bg-foreground" : ""
-                                        }`}
-                                    />
-                                ))}
+                                <div
+                                    className="h-full bg-foreground motion-safe:transition-[width] duration-500 ease-out"
+                                    style={{ width: `${pct}%` }}
+                                />
                             </div>
+                            <p className="w-9 text-right font-mono text-xs text-muted-foreground">{pct}%</p>
                         </div>
-                        <DialogTitle className="mt-2 text-2xl">{titles[step]}</DialogTitle>
+                        <p className="h-4 font-mono text-xs text-muted-foreground" aria-hidden>
+                            {milestone}
+                        </p>
+                        <p className="sr-only" aria-live="polite">{`${pct}% complete`}</p>
+                        <DialogTitle className="text-2xl">{titles[step]}</DialogTitle>
                     </>
                 ) : (
                     <DialogTitle className="text-2xl">
@@ -323,15 +370,24 @@ function Flow({
                         ref={slideRef}
                         className="min-h-48 motion-safe:animate-in motion-safe:fade-in-0 motion-safe:slide-in-from-right-2 motion-safe:duration-200"
                     >
-                        <Slide step={step} form={form} set={set} error={error} now={now} driveEnabled={driveEnabled} onPick={onPick} />
+                        <Slide
+                            step={step}
+                            form={form}
+                            set={set}
+                            update={update}
+                            error={error}
+                            now={now}
+                            driveEnabled={driveEnabled}
+                            onPick={onPick}
+                        />
                     </div>
                     <div className="flex items-center justify-between gap-2">
-                        <Button type="button" variant="ghost" onClick={back} disabled={step === 0}>
+                        <Button type="button" variant="ghost" onClick={back} disabled={position === 0}>
                             <ArrowLeft aria-hidden /> Back
                         </Button>
                         <Button type="submit">
-                            {step === SLIDE_COUNT - 1 ? "Submit" : "Next"}
-                            {step < SLIDE_COUNT - 1 && <ArrowRight aria-hidden />}
+                            {step === lastSlide ? "Submit" : "Next"}
+                            {step !== lastSlide && <ArrowRight aria-hidden />}
                         </Button>
                     </div>
                 </form>
@@ -379,14 +435,15 @@ function Flow({
 // ---------------------------------------------------------------------------
 
 type SlideProps = {
-    step: number
+    step: SlideId
     form: FormState
     set: <K extends keyof FormState>(k: K, v: FormState[K]) => void
+    update: (fn: (f: FormState) => FormState) => void
     error: string | null
     now: Date
     driveEnabled: boolean
     /** Called when the user actively picks a single-choice tile; the dialog advances at once. */
-    onPick: (slide: number, key: "appType" | "docSource", value: string) => void
+    onPick: (slide: SlideId, key: "appType" | "docSource" | "stage", value: string) => void
 }
 
 function FieldError({ id, message }: { id: string; message: string | null }) {
@@ -437,12 +494,12 @@ function Tile({
     )
 }
 
-function Slide({ step, form, set, error, now, driveEnabled, onPick }: SlideProps) {
+function Slide({ step, form, set, update, error, now, driveEnabled, onPick }: SlideProps) {
     const errId = `slide-error-${step}`
     const invalid = error ? { "aria-invalid": true, "aria-describedby": errId } : {}
 
     switch (step) {
-        case 0:
+        case "type":
             return (
                 <fieldset>
                     <legend className="sr-only">Kind of application</legend>
@@ -454,8 +511,8 @@ function Slide({ step, form, set, error, now, driveEnabled, onPick }: SlideProps
                                 value={t.value}
                                 title={t.label}
                                 checked={form.appType === t.value}
-                                onChange={() => set("appType", t.value)}
-                                onPick={() => onPick(0, "appType", t.value)}
+                                onChange={() => update((f) => applyTypeDefaults({ ...f, appType: t.value }, t.value))}
+                                onPick={() => onPick("type", "appType", t.value)}
                             >
                                 {t.hint}
                             </Tile>
@@ -464,7 +521,131 @@ function Slide({ step, form, set, error, now, driveEnabled, onPick }: SlideProps
                     <FieldError id={errId} message={error} />
                 </fieldset>
             )
-        case 1:
+        case "pieces":
+            return (
+                <fieldset>
+                    <legend className="sr-only">What is included</legend>
+                    <p className="mb-3 text-sm text-muted-foreground">Pick everything you need help with.</p>
+                    <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                        {PIECES.map((p, i) => (
+                            <ChipToggle
+                                key={p.value}
+                                label={p.label}
+                                checked={form.pieces.includes(p.value)}
+                                autoFocus={i === 0}
+                                onChange={() => update((f) => togglePiece(f, p.value as IntakePiece))}
+                            />
+                        ))}
+                    </div>
+                    <FieldError id={errId} message={error} />
+                </fieldset>
+            )
+        case "stage":
+            return (
+                <fieldset>
+                    <legend className="sr-only">Where you are starting from</legend>
+                    <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                        {STAGES.map((st) => (
+                            <Tile
+                                key={st.value}
+                                name="stage"
+                                value={st.value}
+                                title={st.label}
+                                checked={form.stage === st.value}
+                                onChange={() => set("stage", st.value)}
+                                onPick={() => onPick("stage", "stage", st.value)}
+                            />
+                        ))}
+                    </div>
+                    <FieldError id={errId} message={error} />
+                </fieldset>
+            )
+        case "focus":
+            return (
+                <fieldset>
+                    <legend className="sr-only">Editor focus</legend>
+                    <p className="mb-3 text-sm text-muted-foreground">Optional. Pick any that apply, or skip.</p>
+                    <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                        {FOCUSES.map((fo, i) => (
+                            <ChipToggle
+                                key={fo.value}
+                                label={fo.label}
+                                checked={form.focus.includes(fo.value)}
+                                autoFocus={i === 0}
+                                onChange={() =>
+                                    update((f) => ({
+                                        ...f,
+                                        focus: f.focus.includes(fo.value)
+                                            ? f.focus.filter((x) => x !== fo.value)
+                                            : [...f.focus, fo.value as IntakeFocus],
+                                    }))
+                                }
+                            />
+                        ))}
+                    </div>
+                    <FieldError id={errId} message={error} />
+                </fieldset>
+            )
+        case "counts": {
+            const countable = COUNTABLE.filter((c) => form.pieces.includes(c))
+            return (
+                <div className="flex flex-col gap-4">
+                    {countable.map((c, i) => (
+                        <Stepper
+                            key={c}
+                            piece={c}
+                            value={form.counts[c] ?? 1}
+                            autoFocus={i === 0}
+                            onChange={(n) => update((f) => ({ ...f, counts: { ...f.counts, [c]: n } }))}
+                        />
+                    ))}
+                    <div className="flex flex-col gap-1.5">
+                        <label htmlFor="app-word-limit" className="text-sm font-medium">
+                            Typical word limit <span className="font-normal text-muted-foreground">(optional)</span>
+                        </label>
+                        <Input
+                            id="app-word-limit"
+                            type="number"
+                            inputMode="numeric"
+                            min={1}
+                            max={5000}
+                            value={form.wordLimit}
+                            placeholder="650"
+                            onChange={(e) => set("wordLimit", e.target.value)}
+                            {...invalid}
+                        />
+                    </div>
+                    <FieldError id={errId} message={error} />
+                </div>
+            )
+        }
+        case "prompts": {
+            const slots = essaySlots(form.pieces, form.counts)
+            return (
+                <div className="flex max-h-[50vh] flex-col gap-4 overflow-y-auto pr-1">
+                    <p className="text-sm text-muted-foreground">
+                        Optional. We put these in your doc. You can also paste them there later.
+                    </p>
+                    {slots.map((slot, i) => (
+                        <div key={slot.key} className="flex flex-col gap-1.5">
+                            <label htmlFor={`prompt-${slot.key}`} className="text-sm font-medium">
+                                {slot.label}
+                            </label>
+                            <Textarea
+                                id={`prompt-${slot.key}`}
+                                data-autofocus={i === 0 ? true : undefined}
+                                rows={3}
+                                maxLength={MAX_PROMPT_CHARS}
+                                value={form.prompts[slot.key] ?? ""}
+                                onChange={(e) => update((f) => ({ ...f, prompts: { ...f.prompts, [slot.key]: e.target.value } }))}
+                            />
+                        </div>
+                    ))}
+                    <FieldError id={errId} message={error} />
+                </div>
+            )
+        }
+        case "title":
             return (
                 <div className="flex flex-col gap-4">
                     <div className="flex flex-col gap-1.5">
@@ -497,7 +678,7 @@ function Slide({ step, form, set, error, now, driveEnabled, onPick }: SlideProps
                     <FieldError id={errId} message={error} />
                 </div>
             )
-        case 2:
+        case "due":
             return (
                 <div className="flex flex-col gap-4">
                     <div className="flex flex-col gap-1.5">
@@ -527,7 +708,7 @@ function Slide({ step, form, set, error, now, driveEnabled, onPick }: SlideProps
                     <FieldError id={errId} message={error} />
                 </div>
             )
-        case 3:
+        case "email":
             return (
                 <div className="flex flex-col gap-1.5">
                     <label htmlFor="app-email" className="text-sm font-medium">
@@ -549,7 +730,7 @@ function Slide({ step, form, set, error, now, driveEnabled, onPick }: SlideProps
                     <FieldError id={errId} message={error} />
                 </div>
             )
-        case 4:
+        case "share":
             return (
                 <fieldset className="flex flex-col gap-3">
                     <legend className="sr-only">How to share your work</legend>
@@ -567,7 +748,7 @@ function Slide({ step, form, set, error, now, driveEnabled, onPick }: SlideProps
                                 title="Create a Google Doc for me"
                                 checked={form.docSource === "created"}
                                 onChange={() => set("docSource", "created")}
-                                onPick={() => onPick(4, "docSource", "created")}
+                                onPick={() => onPick("share", "docSource", "created")}
                             >
                                 We create it and share it to your email. You paste your prompts and responses in.
                             </Tile>
@@ -605,7 +786,7 @@ function Slide({ step, form, set, error, now, driveEnabled, onPick }: SlideProps
                     <FieldError id={errId} message={error} />
                 </fieldset>
             )
-        default:
+        case "notes":
             return (
                 <div className="flex flex-col gap-1.5">
                     <label htmlFor="app-notes" className="text-sm font-medium">
@@ -626,6 +807,88 @@ function Slide({ step, form, set, error, now, driveEnabled, onPick }: SlideProps
                 </div>
             )
     }
+}
+
+function ChipToggle({
+    label,
+    checked,
+    onChange,
+    autoFocus,
+}: {
+    label: string
+    checked: boolean
+    onChange: () => void
+    autoFocus?: boolean
+}) {
+    return (
+        <label className="relative block cursor-pointer">
+            <input
+                type="checkbox"
+                checked={checked}
+                onChange={onChange}
+                data-autofocus={autoFocus ? true : undefined}
+                className="peer sr-only"
+            />
+            <span className="flex h-full items-center justify-between gap-2 border border-border p-3 text-sm font-semibold transition-colors hover:bg-muted peer-checked:border-2 peer-checked:bg-muted peer-focus-visible:ring-3 peer-focus-visible:ring-ring/50">
+                {label}
+                {checked && <Check className="size-4" aria-hidden />}
+            </span>
+        </label>
+    )
+}
+
+const PIECE_NOUN: Record<CountablePiece, { one: string; many: string }> = {
+    main_essay: { one: "main essay", many: "main essays" },
+    supplementals: { one: "supplemental essay", many: "supplemental essays" },
+    short_answers: { one: "short answer", many: "short answers" },
+}
+
+function Stepper({
+    piece,
+    value,
+    onChange,
+    autoFocus,
+}: {
+    piece: CountablePiece
+    value: number
+    onChange: (n: number) => void
+    autoFocus?: boolean
+}) {
+    const noun = PIECE_NOUN[piece]
+    const label = PIECES.find((p) => p.value === piece)?.label ?? noun.many
+    return (
+        <div className="flex items-center justify-between gap-3 border border-border p-3">
+            <span id={`count-${piece}`} className="text-sm font-medium">
+                {label}
+            </span>
+            <div className="flex items-center gap-2" role="group" aria-labelledby={`count-${piece}`}>
+                <Button
+                    type="button"
+                    variant="outline"
+                    size="icon-sm"
+                    aria-label={`Fewer ${noun.many}`}
+                    disabled={value <= 0}
+                    onClick={() => onChange(Math.max(0, value - 1))}
+                >
+                    <Minus aria-hidden />
+                </Button>
+                <output className="w-8 text-center font-mono text-sm" aria-live="polite">
+                    {value}
+                </output>
+                <Button
+                    type="button"
+                    variant="outline"
+                    size="icon-sm"
+                    data-autofocus={autoFocus ? true : undefined}
+                    aria-label={`More ${noun.many}`}
+                    disabled={value >= MAX_COUNT}
+                    onClick={() => onChange(Math.min(MAX_COUNT, value + 1))}
+                >
+                    <Plus aria-hidden />
+                </Button>
+            </div>
+        </div>
+    )
 }
 
 // ---------------------------------------------------------------------------

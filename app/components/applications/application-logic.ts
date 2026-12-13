@@ -2,6 +2,7 @@
 // per-slide validation. No React, no Supabase client, so they can be run
 // directly with `node --experimental-strip-types`.
 import type { Database } from "@/types/supabase"
+import { EMPTY_INTAKE_DRAFT, MAX_WORD_LIMIT, essaySlots, hasCountable, promptsFit, type IntakeDraft } from "./intake"
 
 type RequestRow = Database["public"]["Tables"]["application_requests"]["Row"]
 
@@ -22,13 +23,14 @@ export type AppRow = Pick<
     | "status"
     | "editor_id"
     | "created_at"
+    | "intake"
 > & {
     editor: PersonRef | null
     member: PersonRef | null
 }
 
 /** Columns selected everywhere, with the editor and member embeds. */
-export const APP_SELECT = "id, member_id, app_type, title, application_url, deadline, contact_email, notes, doc_source, doc_url, status, editor_id, created_at, editor:profiles!application_requests_editor_id_fkey(id, full_name, avatar_url), member:profiles!application_requests_member_id_fkey(id, full_name, avatar_url)" as const
+export const APP_SELECT = "id, member_id, app_type, title, application_url, deadline, contact_email, notes, doc_source, doc_url, status, editor_id, created_at, intake, editor:profiles!application_requests_editor_id_fkey(id, full_name, avatar_url), member:profiles!application_requests_member_id_fkey(id, full_name, avatar_url)" as const
 
 const MS_DAY = 86_400_000
 
@@ -146,7 +148,7 @@ export function isUrgent(deadline: string | null, status: string, now: Date): bo
 
 export type DocSource = "created" | "own"
 
-export type FormState = {
+export type FormState = IntakeDraft & {
     appType: string
     title: string
     url: string
@@ -159,6 +161,7 @@ export type FormState = {
 }
 
 export const EMPTY_FORM: FormState = {
+    ...EMPTY_INTAKE_DRAFT,
     appType: "",
     title: "",
     url: "",
@@ -170,7 +173,41 @@ export const EMPTY_FORM: FormState = {
     notes: "",
 }
 
-export const SLIDE_COUNT = 6
+export type SlideId =
+    | "type"
+    | "pieces"
+    | "stage"
+    | "focus"
+    | "title"
+    | "due"
+    | "counts"
+    | "email"
+    | "share"
+    | "prompts"
+    | "notes"
+
+export const ALL_SLIDES: SlideId[] = [
+    "type",
+    "pieces",
+    "stage",
+    "focus",
+    "title",
+    "due",
+    "counts",
+    "email",
+    "share",
+    "prompts",
+    "notes",
+]
+
+/** Slides the member actually sees, in order. Counts and prompts are conditional. */
+export function activeSlides(f: FormState): SlideId[] {
+    return ALL_SLIDES.filter((id) => {
+        if (id === "counts") return hasCountable(f.pieces)
+        if (id === "prompts") return f.docSource === "created" && essaySlots(f.pieces, f.counts).length > 0
+        return true
+    })
+}
 
 export function isHttpUrl(s: string): boolean {
     try {
@@ -198,19 +235,19 @@ export function isGoogleDocUrl(s: string): boolean {
     return host === "docs.google.com" || host === "drive.google.com"
 }
 
-/** Returns an error message, or null when slide `index` (0-based) is valid. */
+/** Returns an error message, or null when slide `id` is valid. */
 export function validateSlide(
-    index: number,
+    id: SlideId,
     f: FormState,
     now: Date,
     allowedTypes: readonly string[]
 ): string | null {
-    switch (index) {
-        case 0:
+    switch (id) {
+        case "type":
             return allowedTypes.includes(f.appType)
                 ? null
                 : "Pick the kind of application."
-        case 1: {
+        case "title": {
             const t = f.title.trim()
             if (t.length === 0) return "Give the application a name."
             if (t.length > 200) return "Keep the name under 200 characters."
@@ -220,7 +257,7 @@ export function validateSlide(
             }
             return null
         }
-        case 2: {
+        case "due": {
             if (f.noDeadline) return null
             if (!f.deadline) return "Pick a deadline, or choose no fixed deadline."
             const d = daysUntil(f.deadline, now)
@@ -228,9 +265,9 @@ export function validateSlide(
             if (d < 0) return "That date has already passed."
             return null
         }
-        case 3:
+        case "email":
             return isEmail(f.email) ? null : "Enter a valid email address."
-        case 4: {
+        case "share": {
             if (f.docSource !== "created" && f.docSource !== "own") return "Choose how you want to share your work."
             if (f.docSource === "own") {
                 if (!f.ownDocUrl.trim()) return "Paste the link to your doc."
@@ -239,8 +276,23 @@ export function validateSlide(
             }
             return null
         }
-        case 5:
+        case "notes":
             return f.notes.length <= 4000 ? null : "Keep the notes under 4000 characters."
+        case "pieces":
+            return f.pieces.length > 0 ? null : "Pick at least one."
+        case "counts": {
+            if (f.wordLimit.trim()) {
+                const n = Number(f.wordLimit)
+                if (!Number.isInteger(n) || n < 1 || n > MAX_WORD_LIMIT) {
+                    return `Enter a word limit between 1 and ${MAX_WORD_LIMIT}, or leave it blank.`
+                }
+            }
+            return null
+        }
+        case "prompts":
+            return promptsFit(f)
+                ? null
+                : "Those prompts are too long to save together. Shorten them, or paste the rest into your doc."
         default:
             return null
     }
