@@ -1,6 +1,6 @@
 import { createSupabaseServerClient } from "@/lib/supabase/server"
 import { createSupabaseAdminClient } from "@/lib/supabase/admin"
-import { releaseClaimsAfterRevoke } from "@/lib/application-release"
+import { collectEditorDocs, releaseClaimsAfterRevoke, revokeEditorDriveAccess } from "@/lib/application-release"
 import { NextRequest, NextResponse } from "next/server"
 import { z } from "zod"
 
@@ -44,6 +44,9 @@ export async function POST(req: NextRequest) {
 
     const admin = createSupabaseAdminClient()
     let released = 0
+    let driveRevoked = 0
+    let driveFailed = 0
+    let driveLookupFailed = false
 
     const { data: target } = await admin
         .from("profiles")
@@ -90,16 +93,23 @@ export async function POST(req: NextRequest) {
             console.error("chapter set-editor: failed to revoke", error.code)
             return NextResponse.json({ error: "Failed to revoke editor access." }, { status: 500 })
         }
+        // Collect doc ids first: the release clears editor_id.
+        const { docs, error: docsError } = await collectEditorDocs(admin, { profileId, appType, chapterId })
         const result = await releaseClaimsAfterRevoke(admin, { profileId, appType, chapterId })
         if (result.error) {
             console.error("chapter set-editor: editor revoked but release failed", result.error)
             return NextResponse.json(
-                { error: "Editor removed, but their claimed applications could not be released. Try revoking again." },
+                { error: "Editor removed, but their claimed applications could not be released and their doc access was not removed. Revoking again retries both." },
                 { status: 500 }
             )
         }
         released = result.released
+        ;({ driveRevoked, driveFailed, driveLookupFailed } = await revokeEditorDriveAccess(admin, {
+            profileId,
+            docs,
+            lookupFailed: docsError,
+        }))
     }
 
-    return NextResponse.json({ success: true, released })
+    return NextResponse.json({ success: true, released, driveRevoked, driveFailed, driveLookupFailed })
 }

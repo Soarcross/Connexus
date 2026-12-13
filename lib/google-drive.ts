@@ -165,3 +165,61 @@ export async function shareDoc(
         throw new DriveError("request_failed", "Could not share the Google Doc.", res.status)
     }
 }
+
+export type DrivePermission = {
+    id?: string
+    emailAddress?: string
+    role?: string
+    type?: string
+}
+
+/**
+ * Which permission ids belong to `email`: user-type, same address ignoring
+ * case, and never the owner. Pure so it can be tested without Drive.
+ */
+export function permissionIdsToRevoke(permissions: DrivePermission[], email: string): string[] {
+    const target = email.trim().toLowerCase()
+    if (!target) return []
+    return permissions
+        .filter(
+            (p) =>
+                typeof p.id === "string" &&
+                p.id !== "" &&
+                p.type === "user" &&
+                p.role !== "owner" &&
+                typeof p.emailAddress === "string" &&
+                p.emailAddress.trim().toLowerCase() === target
+        )
+        .map((p) => p.id as string)
+}
+
+/** Removes `email`'s access to a doc we own. "not_found" = file gone or no matching permission. */
+export async function revokeDocAccess(fileId: string, email: string): Promise<"removed" | "not_found"> {
+    const token = await getAccessToken()
+    const base = `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}/permissions`
+    const headers = { Authorization: `Bearer ${token}` }
+
+    const list = await fetch(`${base}?fields=${encodeURIComponent("permissions(id,emailAddress,role,type)")}`, {
+        headers,
+        cache: "no-store",
+    })
+    if (list.status === 404) return "not_found"
+    if (!list.ok) {
+        throw new DriveError("request_failed", "Could not list the Google Doc's permissions.", list.status)
+    }
+    const json = (await list.json()) as { permissions?: DrivePermission[] }
+    const ids = permissionIdsToRevoke(Array.isArray(json.permissions) ? json.permissions : [], email)
+    if (ids.length === 0) return "not_found"
+
+    for (const id of ids) {
+        const res = await fetch(`${base}/${encodeURIComponent(id)}`, {
+            method: "DELETE",
+            headers,
+            cache: "no-store",
+        })
+        if (!res.ok && res.status !== 404) {
+            throw new DriveError("request_failed", "Could not remove access to the Google Doc.", res.status)
+        }
+    }
+    return "removed"
+}
