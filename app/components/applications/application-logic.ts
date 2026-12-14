@@ -176,7 +176,6 @@ export const EMPTY_FORM: FormState = {
 export type SlideId =
     | "type"
     | "pieces"
-    | "stage"
     | "focus"
     | "title"
     | "due"
@@ -189,7 +188,6 @@ export type SlideId =
 export const ALL_SLIDES: SlideId[] = [
     "type",
     "pieces",
-    "stage",
     "focus",
     "title",
     "due",

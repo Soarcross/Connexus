@@ -26,6 +26,13 @@ export const PIECES: { value: IntakePiece; label: string }[] = [
     { value: "other", label: "Something else" },
 ]
 
+/**
+ * The pieces the carousel offers today. Editors focus on the writing, so the
+ * résumé and cover letter are hidden; they stay in PIECES so older requests
+ * that picked them still parse and summarize.
+ */
+export const OFFERED_PIECES = PIECES.filter((p) => p.value !== "resume" && p.value !== "cover_letter")
+
 export const STAGES: { value: IntakeStage; label: string }[] = [
     { value: "not_started", label: "Haven't started" },
     { value: "notes", label: "Notes or an outline" },
@@ -84,7 +91,7 @@ export function defaultsForType(appType: string): { pieces: IntakePiece[]; count
         case "college":
             return { pieces: ["main_essay", "supplementals"], counts: { main_essay: 1, supplementals: 3 } }
         case "internship":
-            return { pieces: ["resume", "cover_letter"], counts: {} }
+            return { pieces: ["short_answers"], counts: { short_answers: 3 } }
         case "program":
             return { pieces: ["supplementals", "short_answers"], counts: { supplementals: 2, short_answers: 3 } }
         case "leadership":
