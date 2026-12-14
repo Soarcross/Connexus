@@ -33,8 +33,8 @@ import {
     FOCUSES,
     MAX_COUNT,
     MAX_PROMPT_CHARS,
+    OFFERED_PIECES,
     PIECES,
-    STAGES,
     applyTypeDefaults,
     buildIntake,
     displayedProgress,
@@ -175,10 +175,10 @@ function Flow({
 
     // A tile click jumps straight to the next slide. A click that belongs to a
     // slide that is no longer current (a fast double click) is ignored.
-    const onPick = (slide: SlideId, key: "appType" | "docSource" | "stage", value: string) => {
+    const onPick = (slide: SlideId, key: "appType" | "docSource", value: string) => {
         if (navKeyDown.current || slide !== step) return
         if (key === "appType") advance(applyTypeDefaults({ ...form, appType: value }, value))
-        else advance({ ...form, [key]: value })
+        else advance({ ...form, docSource: value as FormState["docSource"] })
     }
 
     const back = () => {
@@ -292,7 +292,6 @@ function Flow({
     const titles: Record<SlideId, string> = {
         type: "What kind of application?",
         pieces: "What's included?",
-        stage: "Where are you starting from?",
         focus: "What should your editor focus on?",
         title: "What is it called?",
         due: "When is it due?",
@@ -443,7 +442,7 @@ type SlideProps = {
     now: Date
     driveEnabled: boolean
     /** Called when the user actively picks a single-choice tile; the dialog advances at once. */
-    onPick: (slide: SlideId, key: "appType" | "docSource" | "stage", value: string) => void
+    onPick: (slide: SlideId, key: "appType" | "docSource", value: string) => void
 }
 
 function FieldError({ id, message }: { id: string; message: string | null }) {
@@ -527,33 +526,13 @@ function Slide({ step, form, set, update, error, now, driveEnabled, onPick }: Sl
                     <legend className="sr-only">What is included</legend>
                     <p className="mb-3 text-sm text-muted-foreground">Pick everything you need help with.</p>
                     <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                        {PIECES.map((p, i) => (
+                        {OFFERED_PIECES.map((p, i) => (
                             <ChipToggle
                                 key={p.value}
                                 label={p.label}
                                 checked={form.pieces.includes(p.value)}
                                 autoFocus={i === 0}
                                 onChange={() => update((f) => togglePiece(f, p.value as IntakePiece))}
-                            />
-                        ))}
-                    </div>
-                    <FieldError id={errId} message={error} />
-                </fieldset>
-            )
-        case "stage":
-            return (
-                <fieldset>
-                    <legend className="sr-only">Where you are starting from</legend>
-                    <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                        {STAGES.map((st) => (
-                            <Tile
-                                key={st.value}
-                                name="stage"
-                                value={st.value}
-                                title={st.label}
-                                checked={form.stage === st.value}
-                                onChange={() => set("stage", st.value)}
-                                onPick={() => onPick("stage", "stage", st.value)}
                             />
                         ))}
                     </div>
